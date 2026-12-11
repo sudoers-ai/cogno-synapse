@@ -13,9 +13,20 @@ wants a failover chain composes ``FallbackBackend`` itself.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
+from types import MappingProxyType
 
 from cogno_synapse.errors import MissingAPIKeyError
 from cogno_synapse.base import Embedder, LLMBackend
+
+__all__ = [
+    "create_backend",
+    "create_embedder",
+    "parse_model_string",
+    "openai_compatible_providers",
+    "provider_base_url",
+    "provider_key_env",
+]
 
 _EXTERNAL = {"openai", "anthropic", "groq", "gemini", "bedrock"}
 _KEY_ENV = {
@@ -37,6 +48,29 @@ _OPENAI_COMPATIBLE = {
     "together":   ("https://api.together.xyz/v1", "TOGETHER_API_KEY"),
     "fireworks":  ("https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY"),
 }
+
+
+def openai_compatible_providers() -> Mapping[str, tuple[str, str]]:
+    """The OpenAI-compatible provider table — ``name → (base_url, key_env)``.
+
+    Public, read-only view over the factory's private ``_OPENAI_COMPATIBLE``: a host can
+    read the table (to derive a key name, list the providers it supports, etc.) but can never
+    mutate the library's copy. Returned as a ``MappingProxyType`` over a fresh ``dict``, so
+    neither the proxy nor any dict reachable through it is the lib's own table; the values are
+    tuples, already immutable. The contents are exactly what ``_OPENAI_COMPATIBLE`` holds — this
+    exposes, it does not change, the factory's routing.
+    """
+    return MappingProxyType(dict(_OPENAI_COMPATIBLE))
+
+
+def provider_base_url(name: str) -> str:
+    """The base URL for an OpenAI-compatible ``name`` (e.g. "deepseek"). ``KeyError`` if unknown."""
+    return _OPENAI_COMPATIBLE[name][0]
+
+
+def provider_key_env(name: str) -> str:
+    """The API-key env-var name for an OpenAI-compatible ``name``. ``KeyError`` if unknown."""
+    return _OPENAI_COMPATIBLE[name][1]
 
 
 def _key_env(provider: str) -> str:
