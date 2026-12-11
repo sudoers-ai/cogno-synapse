@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
+
+- **New public API on `cogno_synapse.factory`** (also re-exported from the package root), exposing
+  the provider routing table that was private until now:
+  - `openai_compatible_providers() -> Mapping[str, tuple[str, str]]` — the full
+    `name → (base_url, key_env)` table as a read-only `MappingProxyType` over a **fresh copy**, so
+    a consumer can read or enumerate the providers but can never mutate the library's own table.
+  - `provider_base_url(name) -> str` and `provider_key_env(name) -> str` — the two fields for a
+    single provider (`KeyError` if the name is unknown).
+- **No behaviour change.** The accessor only exposes what `_OPENAI_COMPATIBLE` already held; the
+  factory's routing, timeouts and key validation are untouched.
+- **Tests:** `tests/unit/test_provider_accessor.py` — the accessor returns byte-identical
+  `(base_url, key_env)` for all eight entries against a literal control dict, the returned mapping
+  is immutable and a copy (mutating it or its source does not reach the lib), and the single-field
+  accessors agree with the table.
+
 ## 0.1.5 — Ollama and Gemini reuse their HTTP client too
 
 - **The defect:** 0.1.4 reused ONE client per backend instance for OpenAI/Anthropic/Groq, but

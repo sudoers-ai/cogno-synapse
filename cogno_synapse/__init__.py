@@ -42,7 +42,10 @@ from cogno_synapse.groq_backend import GroqBackend
 from cogno_synapse.gemini_backend import GeminiBackend
 from cogno_synapse.bedrock_backend import BedrockBackend
 from cogno_synapse.fallback import FallbackBackend
-from cogno_synapse.factory import create_backend, create_embedder, parse_model_string
+from cogno_synapse.factory import (
+    create_backend, create_embedder, parse_model_string,
+    openai_compatible_providers, provider_base_url, provider_key_env,
+)
 from cogno_synapse.key_probe import API_KEY_PROBES, probe_api_key
 from cogno_synapse.errors import SynapseError, MissingAPIKeyError, InvalidAPIKeyError, EmbeddingResponseError
 
@@ -82,6 +85,9 @@ __all__ = [
     "create_backend",
     "create_embedder",
     "parse_model_string",
+    "openai_compatible_providers",
+    "provider_base_url",
+    "provider_key_env",
     "API_KEY_PROBES",
     "probe_api_key",
     "SynapseError",
