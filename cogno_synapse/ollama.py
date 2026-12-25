@@ -9,6 +9,7 @@ from typing import Any, Mapping, Optional, Union
 import httpx
 
 from cogno_synapse.base import LLMBackend, Embedder
+from cogno_synapse._address import refuse_misplaced_password, without_password
 from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.schema import (SCHEMA_REFUSED, SchemaRefusals, dialect_for, is_invalid_request,
                                   schema_digest, to_dialect)
@@ -47,18 +48,10 @@ def default_timeout() -> int:
 
 
 def _request(base_url: str, path: str) -> "tuple[str, dict[str, Any]]":
-    """``(url, arguments)`` of a request to ``path``. ``base_url`` may carry a user and a password: they
-    go in the arguments, as the basic authentication they stand for, and httpx sends the header it
-    would have made of them. In the URL they would be written down: httpx logs the URL of each request
-    at INFO, and quotes it in the ``HTTPStatusError`` this backend lets through."""
-    try:
-        url = httpx.URL(base_url)
-    except httpx.InvalidURL:                   # its text quotes the part it could not read
-        raise httpx.InvalidURL("base_url does not read as a URL") from None
-    if not (url.username or url.password):
-        return f"{base_url}{path}", {}
-    bare = str(url.copy_with(userinfo=b"")).rstrip("/")
-    return f"{bare}{path}", {"auth": httpx.BasicAuth(url.username, url.password)}
+    """``(url, arguments)`` of a request to ``path``, with no user or password in the URL
+    (``cogno_synapse._address``)."""
+    address, headers = without_password(base_url)
+    return f"{address.rstrip('/')}{path}", {"headers": headers} if headers else {}
 
 
 class OllamaBackend(LLMBackend):
@@ -77,6 +70,7 @@ class OllamaBackend(LLMBackend):
         think: bool = False,
     ) -> None:
         self.model = model
+        refuse_misplaced_password(base_url)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout if timeout is not None else default_timeout()
         self.temperature = temperature
@@ -281,6 +275,7 @@ class OllamaEmbedder(Embedder):
         timeout: Optional[int] = None,
     ) -> None:
         self.model = model
+        refuse_misplaced_password(base_url)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout if timeout is not None else default_timeout()
         # ONE httpx client per instance (and per event loop), reused by every embed call: a

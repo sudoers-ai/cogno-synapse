@@ -20,6 +20,7 @@ import json
 import logging
 from typing import Any, Mapping, Optional
 
+from cogno_synapse._address import refuse_misplaced_password, without_password
 from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.timeouts import SDK_MAX_RETRIES, cloud_timeout
@@ -174,6 +175,8 @@ class OpenAIBackend:
         self.reasoning_effort = reasoning_effort or os.getenv("OPENAI_REASONING_EFFORT") or None
         # Point at any OpenAI-compatible endpoint (DeepSeek, Moonshot/Kimi, xAI,
         # OpenRouter, Together, Fireworks, …). None → OpenAI's default base URL.
+        # Kept as it was given; a user and a password in it are sent as a header (``_new_client``).
+        refuse_misplaced_password(base_url or "")
         self.base_url = base_url
         # Learned once per instance: an affected model fails EVERY tool call, and the EGO
         # reuses one backend across 5–8 steps plus correction retries. Rediscovering the
@@ -244,7 +247,11 @@ class OpenAIBackend:
         kwargs: dict = {"api_key": self.api_key, "timeout": self.timeout,
                         "max_retries": SDK_MAX_RETRIES}
         if self.base_url:
-            kwargs["base_url"] = self.base_url
+            # The SDK's own default is `Authorization: Bearer <api_key>`: a header given here wins, as
+            # the basic authentication that httpx reads from a URL did.
+            kwargs["base_url"], headers = without_password(self.base_url)
+            if headers:
+                kwargs["default_headers"] = headers
         return openai.AsyncOpenAI(**kwargs)
 
     async def aclose(self) -> None:

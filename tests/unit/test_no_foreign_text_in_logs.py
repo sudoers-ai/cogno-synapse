@@ -732,7 +732,7 @@ async def test_an_error_about_an_address_quotes_no_password(monkeypatch):
     for kind, call in calls.items():
         refused, _ = _ollama(kind, ADDRESS, lambda path: (500, {}), monkeypatch)
         assert await fails(refused, call) is httpx.HTTPStatusError
-        unread, _ = _ollama(kind, f"http://user:{KEY}/x@example.com", lambda path: (200, {}), monkeypatch)
+        unread, _ = _ollama(kind, f"http://example.com:{KEY}/x", lambda path: (200, {}), monkeypatch)
         assert await fails(unread, call) is httpx.InvalidURL
 
 

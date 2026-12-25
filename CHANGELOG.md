@@ -44,6 +44,14 @@
   the URL and is sent as basic authentication, the header the HTTP client already made of it: that
   client writes the URL of each request at INFO and quotes it in `httpx.HTTPStatusError`. A `base_url`
   that does not read as a URL is still an `httpx.InvalidURL`, whose text no longer quotes it.
+- **The same holds for `OpenAIBackend` and `OpenAIEmbedder`.** A user and a password in their `base_url`
+  are sent through the SDK's default headers, as the same `Authorization: Basic …` as before, and leave
+  the URL: `httpx` wrote it at INFO, the SDK at DEBUG, and both quoted it in the errors behind a refusal.
+- **A `base_url` with an `@` that does not end a user and a password is refused at construction**, by
+  those four classes, with an `httpx.InvalidURL` that does not quote it. A password with an unescaped
+  `/`, `?` or `#` ended the host there: the rest of it was the path of every request, in the log and in
+  the errors. Percent-encode it (`/` is `%2F`). An `@` in the path or in the query of an address is
+  refused too: write it `%40`.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 
