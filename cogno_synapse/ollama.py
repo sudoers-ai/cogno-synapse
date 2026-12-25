@@ -133,7 +133,7 @@ class OllamaBackend(LLMBackend):
             converted = to_dialect(schema, dialect)
         except ValueError as exc:
             logger.warning("event=schema_unconvertible provider=ollama model=%s dialect=%s reason=%s",
-                           self.model, dialect, exc)
+                           self.model, dialect, type(exc).__name__)
             return await self._without_the_schema(system, prompt)
         sha = schema_digest(converted)
         if self._schema_refusals.refused(self.model, sha):

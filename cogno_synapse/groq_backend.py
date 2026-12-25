@@ -18,7 +18,7 @@ from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.timeouts import SDK_MAX_RETRIES, cloud_timeout
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
 from cogno_synapse.openai_backend import _openai_tool_call, _provider_string
-from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
 
 logger = logging.getLogger("cogno_synapse.groq")
 
@@ -100,7 +100,9 @@ class GroqBackend:
             return (resp.choices[0].message.content or "", tokens_in, tokens_out)
         except Exception as exc:
             if _is_auth_error(exc):
-                raise InvalidAPIKeyError(f"GROQ_API_KEY invalid/rejected (model={self.model}): {exc}") from exc
+                raise InvalidAPIKeyError(
+                    f"GROQ_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             warn_if_retryable(logger, "groq", self.model, exc)
             raise
 
@@ -130,7 +132,9 @@ class GroqBackend:
             return result, usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0
         except Exception as exc:
             if _is_auth_error(exc):
-                raise InvalidAPIKeyError(f"GROQ_API_KEY invalid/rejected (model={self.model}): {exc}") from exc
+                raise InvalidAPIKeyError(
+                    f"GROQ_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             raise
 
     def schema_dialect(self, form: str) -> None:

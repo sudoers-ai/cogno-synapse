@@ -26,7 +26,7 @@ from cogno_synapse.timeouts import SDK_MAX_RETRIES, cloud_timeout
 from cogno_synapse.schema import (SCHEMA_NAME_RE, SCHEMA_REFUSED, SchemaRefusals, dialect_for,
                                   is_invalid_request, schema_digest, to_dialect)
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
-from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
 
 logger = logging.getLogger("cogno_synapse.openai")
 
@@ -307,7 +307,7 @@ class OpenAIBackend:
             response_format = response_format_for(schema, name, dialect)
         except ValueError as exc:
             logger.warning("event=schema_unconvertible provider=openai model=%s dialect=%s reason=%s",
-                           self.model, dialect, exc)
+                           self.model, dialect, type(exc).__name__)
             return await self._without_the_schema(system, prompt)
         # The digest is of the schema AS IT IS SENT (so the two dialects of one canonical schema
         # are remembered apart), and it is the only thing of the schema a log line carries.
@@ -406,8 +406,8 @@ class OpenAIBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"OPENAI_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"OPENAI_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             warn_if_retryable(logger, "openai", self.model, exc)
             raise
 
@@ -473,8 +473,8 @@ class OpenAIBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"OPENAI_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"OPENAI_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             raise
 
     def supports_native_tools(self) -> bool:

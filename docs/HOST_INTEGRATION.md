@@ -163,6 +163,13 @@ Backends **raise** on transport/auth failure rather than returning `("", 0, 0)`:
 subclasses. Auth errors are config problems retry/fallback can't fix, so they're
 typed apart from transient failures — surface them distinctly.
 
+The message of an `InvalidAPIKeyError` names the provider's exception by its class and
+its status (`AuthenticationError status=401`), never by its text, and a traceback of it
+does not print the provider's either: that text can quote the key. The provider's
+exception itself is still there for code, at `__context__`. An error this library does
+not translate (a timeout, a 429, a 5xx) propagates as the SDK raised it, with the SDK's
+text in it: log its class, not `str(exc)`.
+
 `MissingAPIKeyError` comes from the two factories; a backend constructed directly
 without its key only logs a WARNING. The third subclass, `EmbeddingResponseError`,
 is raised by `OpenAIEmbedder` when the provider answered but the response cannot

@@ -23,15 +23,31 @@ from cogno_synapse._obs import log_done, log_request, warn_if_retryable
 logger = logging.getLogger("cogno_synapse.bedrock")
 
 
+_AUTH_CODES = ("UnrecognizedClientException", "AccessDeniedException", "InvalidSignatureException")
+
+
+def _aws_code(exc: Exception) -> str:
+    """The code of an AWS refusal when it is one of :data:`_AUTH_CODES`, ``""`` otherwise."""
+    response = getattr(exc, "response", None)
+    error = response.get("Error") if isinstance(response, dict) else None
+    code = error.get("Code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and code in _AUTH_CODES else ""
+
+
+def _refusal_label(exc: Exception) -> str:
+    """The class of a refusal and its AWS code, which says WHAT was refused (the key id, the
+    signature or the permission). Never the message: AWS writes the caller's ARN in it."""
+    code = _aws_code(exc)
+    return f"{type(exc).__name__} code={code}" if code else type(exc).__name__
+
+
 def _is_auth_error(exc: Exception) -> bool:
     try:
         import botocore.exceptions
     except ImportError:
         return False
     if isinstance(exc, botocore.exceptions.ClientError):
-        code = exc.response.get("Error", {}).get("Code", "")
-        return code in ("UnrecognizedClientException", "AccessDeniedException",
-                        "InvalidSignatureException")
+        return bool(_aws_code(exc))
     return isinstance(exc, botocore.exceptions.NoCredentialsError)
 
 
@@ -105,8 +121,8 @@ class BedrockBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"AWS credentials rejected by Bedrock (model={self.model}): {exc}"
-                ) from exc
+                    f"AWS credentials rejected by Bedrock (model={self.model}): {_refusal_label(exc)}"
+                ) from None
             warn_if_retryable(logger, "bedrock", self.model, exc)
             raise
 
@@ -155,8 +171,8 @@ class BedrockBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"AWS credentials rejected by Bedrock (model={self.model}): {exc}"
-                ) from exc
+                    f"AWS credentials rejected by Bedrock (model={self.model}): {_refusal_label(exc)}"
+                ) from None
             raise
 
     @staticmethod
