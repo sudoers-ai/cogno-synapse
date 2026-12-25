@@ -16,8 +16,10 @@ is the human-facing companion to `examples/host_min.py`.
 | --- | --- |
 | Backend protocols + concrete backends + factory + fallback | **synapse** |
 | Resilience (circuit breaker / retry / metrics) | **cogno-homeo** (via `FallbackBackend`) |
-| Which model per role/tenant, model ladders (`_FALLBACK_MATRIX`) | **host** |
-| API keys + rotation (no tenant-key contextvar here) | **host** |
+| Reading a ladder: the model of a band, the rung above (`ModelLadder`) | **synapse** |
+| Which model per role/tenant, the ladder's rungs, order and targets, when to climb | **host** |
+| The shape of a BYOK key store (`ApiKeyStore`, its record, the mask), the validator over the probes | **synapse** |
+| Where a tenant's key is stored, its encryption and rotation, which providers are offered, who may set one (no tenant-key contextvar here) | **host** |
 | Token **counting** (raw `tokens_in/out`) | synapse (returned per call) |
 | Token **pricing / billing** | **host** |
 
@@ -75,6 +77,15 @@ Install only the SDKs you use:
 pip install "cogno-synapse[openai]"     # or [anthropic|groq|gemini|bedrock|llm]
 ```
 
+### A tenant's own key (BYOK)
+
+Implement `ApiKeyStore` over your database: `list_keys`, `upsert`, `delete` and `get_key`, one key per
+(tenant, provider). Encrypt the value column, store `mask_key(api_key)` as the hint, and keep `id` and
+`created_at` on a replacement; `InMemoryApiKeyStore` is the reference. When a key is saved, ask
+`key_validator(...)` whether it is live and store the verdict. When a call is built, pass the value to
+`create_backend(spec, api_key=await store.get_key(tenant_id, provider))`. A listing, a log line and an
+audit entry take the record, never the value.
+
 ## 3. Embedder
 
 ```python
@@ -112,7 +123,8 @@ chain = FallbackBackend(
 ```
 
 The business model ladder (which models in which order per tenant) is **host**
-policy — synapse just runs the chain you build.
+policy — synapse just runs the chain you build. `ModelLadder(catalog)` reads that
+ladder for you (`route_for`, `next_tier`, `tiers`) and ships no catalog.
 
 ### A schema with the request (`StructuredBackend`)
 
@@ -160,8 +172,11 @@ corruption into a store.
 **Out of credit is not a rate limit.** Both arrive as a 429, and only the second clears on its
 own. `no_credit_refusal(exc)` reads the whole chain of what you caught and returns the evidence
 (`"insufficient_quota"`, `"http_402"`, …) or `""`. Ask it BEFORE you decide to fall back: a turn
-that a fallback chain saved still says that an account ran dry. How long a refusal stays on a
-health page, and who is told, are the host's.
+that a fallback chain saved still says that an account ran dry. For a health page, hold one
+`CreditLatch(window_s=…)` per process: `note(evidence)` where the exception is caught,
+`status()` and `evidence()` where the page is served. It lives in the process, so a deployment
+that serves the page from another one passes the fact along itself. The log line and who is told
+are the host's.
 
 **A model that is gone fails every call that names it.** `unavailable_class(exc)` returns the
 class name of a provider's "not found / deprecated" error in the chain, or `""`. It does not say

@@ -51,7 +51,7 @@ backend that calls them.
 | WARNING | `schema_unconvertible` | `cogno_synapse.openai`, `cogno_synapse.ollama` | `provider model dialect reason` | the schema cannot be said in the dialect; `reason` names the keyword and its path, never a value |
 | WARNING | `bad_timeout_env` | `cogno_synapse.ollama` | `var value` (prefixed `stage=synapse`) | `$COGNO_OLLAMA_TIMEOUT` is not an integer; 120 s is used |
 | WARNING | `embed_endpoint_missing` | `cogno_synapse.ollama` | `base_url` (prefixed `stage=synapse`) | this Ollama has no `/api/embed`; the legacy endpoint is used and embedding tokens meter as 0. Once per instance |
-| WARNING | `byok_probe_error` | `cogno_synapse.key_probe` | `provider error` | the probe could not reach the provider; the key reads valid. `error` is the exception's own text |
+| WARNING | `byok_probe_error` | `cogno_synapse.key_probe` | `provider error` | the probe could not reach the provider; the key reads valid. `error` is the exception's class name, never its text: an HTTP client can quote the header that carries the key |
 | WARNING | `byok_probe_inconclusive` | `cogno_synapse.key_probe` | `provider status` | any status ≥ 400 other than 401/403; the key reads valid |
 | WARNING | `model_listing_unavailable` | `cogno_synapse.model_listing` | `provider status` or `provider error` | the listing answered another status than 200, answered 200 with no model id in it (`status=empty`), or the request failed; no model is refused and nothing is cached. `error` is the exception's class name, never its text |
 | WARNING | — | each cloud backend and embedder | — | prose, no `event=`: `<VAR> not set — … calls will fail` (Bedrock: `AWS credentials not fully set — … may fail`), at construction |
@@ -60,8 +60,12 @@ backend that calls them.
 ## What a line can carry that this library did not write
 
 - `generate` (DEBUG) carries the prompt, which is the caller's and may be the contact's.
-- `generate_retryable` and `byok_probe_error` print the exception with `%s`. That text comes
-  from the SDK or the provider, not from this library, so what it contains is theirs.
+- `generate_retryable` prints the exception with `%s`. That text comes from the SDK or the
+  provider, not from this library, so what it contains is theirs.
 - `bad_timeout_env` prints the variable's value (`%r`), which is the operator's own setting.
+- The HTTP client has loggers of its own: `httpx` writes the URL of each request at INFO, and
+  `httpcore` the steps of it at DEBUG, with the header it refused when there is one. `probe_api_key`
+  sends the key in a header and never in the URL, and makes no request with a key that a header
+  cannot carry, so none of those lines has the key (`tests/unit/test_key_probe.py`).
 
 Everything else is a closed name, a count, a status, a model id or a digest.

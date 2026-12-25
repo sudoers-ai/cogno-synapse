@@ -2,8 +2,9 @@
 
 Two properties are worth protecting here and they fail in opposite directions:
 
-* the **bias** — only a statement the provider made about THIS CREDENTIAL (401/403), or a
-  blank key, says "invalid"; every other outcome is inconclusive and says "valid", a 429, a
+* the **bias** — only a statement the provider made about THIS CREDENTIAL (401/403), a blank
+  key, or one its header cannot carry, says "invalid"; every other outcome is inconclusive and
+  says "valid", a 429, a
   5xx and a 404 included. The blast radius of that rule is not described here but SWEPT, over
   every status 100–599, against the rule it replaced;
 * the **dialect** — each provider is handed the key the way IT reads keys. A dialect bug is
@@ -14,10 +15,12 @@ Two properties are worth protecting here and they fail in opposite directions:
 
 from __future__ import annotations
 
+import functools
 import logging
 import pathlib
 import re
 
+import httpcore
 import httpx
 import pytest
 
@@ -158,6 +161,24 @@ async def test_a_network_error_never_brands_a_legit_key_invalid(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_failed_request_is_logged_by_its_class_because_its_text_can_quote_the_key(
+        monkeypatch, caplog):
+    """An HTTP client that refuses a header says so by quoting it, key and all. The line carries the
+    exception's class."""
+    key = "invented-value"
+
+    class _Refusing(_Client):
+        async def get(self, url, headers=None, params=None):
+            raise httpx.LocalProtocolError(f"Illegal header value {headers['Authorization']!r}")
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kw: _Refusing())
+    with caplog.at_level(logging.DEBUG):
+        assert await probe_api_key("openai", key) is True
+    assert "event=byok_probe_error provider=openai error=LocalProtocolError" in caplog.text
+    assert "invented-value" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_an_unprobeable_provider_is_trusted_without_touching_the_network(monkeypatch):
     """A provider the table cannot probe is trusted — but the trust must come from NOT
     calling, not from a call that failed. The fail-open branch turns a raised error into
@@ -191,30 +212,126 @@ async def test_the_provider_name_is_matched_case_insensitively(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "provider,header,param",
+    "provider,header",
     [
-        ("openai", ("Authorization", "Bearer K"), None),
-        ("groq", ("Authorization", "Bearer K"), None),
-        ("xai", ("Authorization", "Bearer K"), None),
-        ("anthropic", ("x-api-key", "K"), None),
-        ("elevenlabs", ("xi-api-key", "K"), None),
-        ("gemini", None, ("key", "K")),
+        ("openai", ("Authorization", "Bearer K")),
+        ("groq", ("Authorization", "Bearer K")),
+        ("xai", ("Authorization", "Bearer K")),
+        ("anthropic", ("x-api-key", "K")),
+        ("elevenlabs", ("xi-api-key", "K")),
+        ("gemini", ("x-goog-api-key", "K")),
     ],
 )
-async def test_each_provider_receives_the_key_in_its_own_dialect(
-        monkeypatch, provider, header, param):
+async def test_each_provider_receives_the_key_in_its_own_dialect(monkeypatch, provider, header):
     client = _patch(monkeypatch, status=200)
     await probe_api_key(provider, "K")
     url, headers, params = client.calls[-1]
     assert url == API_KEY_PROBES[provider][0]
-    if header is not None:
-        assert headers.get(header[0]) == header[1]
-    if param is not None:
-        assert params.get(param[0]) == param[1]
-    # the key travels in exactly ONE place — a probe that also leaked it into the query
-    # string would put a live credential in the provider's access logs.
-    carriers = [v for v in headers.values() if "K" in v] + [v for v in params.values() if "K" in v]
-    assert len(carriers) == 1
+    assert headers.get(header[0]) == header[1]
+    # the key travels in exactly ONE place, a header. In the query string it would be in the
+    # provider's access logs and on the line this process's HTTP client writes for each request.
+    assert params == {}
+    assert len([v for v in headers.values() if "K" in v]) == 1
+
+
+# ── what the HTTP client itself logs ──────────────────────────────────────────────────
+
+class _Wire(httpcore.AsyncNetworkStream, httpcore.AsyncNetworkBackend):
+    """The network under the REAL client: a socket that answers one status and records the bytes."""
+
+    def __init__(self, status: int) -> None:
+        self.answer = [b"HTTP/1.1 %d Any\r\nContent-Length: 2\r\n\r\n{}" % status]
+        self.connected, self.sent = 0, b""
+
+    async def connect_tcp(self, *args, **kwargs):
+        self.connected += 1
+        return self
+
+    async def start_tls(self, *args, **kwargs):
+        return self
+
+    async def read(self, max_bytes, timeout=None):
+        return self.answer.pop(0) if self.answer else b""
+
+    async def write(self, buffer, timeout=None):
+        self.sent += buffer
+
+    async def aclose(self):
+        pass
+
+    def get_extra_info(self, info):
+        return None
+
+
+def _wire(monkeypatch, status: int = 200) -> _Wire:
+    """Nothing above the socket is a double: ``httpx`` and ``httpcore`` run, and log, as they are."""
+    wire = _Wire(status)
+    monkeypatch.setattr(httpcore, "AsyncConnectionPool",
+                        functools.partial(httpcore.AsyncConnectionPool, network_backend=wire))
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    return wire
+
+
+SECRET = "invented-value-under-test"
+
+
+def _records_with_the_key(caplog) -> "list[str]":
+    """By message and by everything else a formatter could print (the arguments, the exception)."""
+    return [r.name for r in caplog.records if SECRET in r.getMessage() or SECRET in repr(vars(r))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 401, 503])
+@pytest.mark.parametrize("level", [logging.INFO, logging.DEBUG], ids=["info", "debug"])
+@pytest.mark.parametrize("provider", sorted(API_KEY_PROBES))
+async def test_no_record_of_the_real_client_carries_the_key(
+        monkeypatch, caplog, provider, level, status):
+    wire = _wire(monkeypatch, status)
+    with caplog.at_level(level):
+        assert await probe_api_key(provider, SECRET) is (status != 401)
+    # CONTROLS: the key did go out, and both of the client's own loggers were being captured.
+    assert SECRET.encode() in wire.sent
+    assert {"httpx"} <= {r.name for r in caplog.records}
+    assert any(r.name.startswith("httpcore") for r in caplog.records) is (level == logging.DEBUG)
+    assert _records_with_the_key(caplog) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", ["{}\n", "{}\r\n", "\n{}", "\t{}", "\x00{}", "{}\x7f", "{}\x85", "{} "],
+                         ids=repr)
+@pytest.mark.parametrize("provider", sorted(API_KEY_PROBES))
+async def test_a_key_no_header_can_carry_is_refused_before_there_is_a_request(
+        monkeypatch, caplog, provider, shape):
+    """Sent, it fails inside the client, whose DEBUG line quotes the header it refused; and the
+    failure used to read as "valid", for a key that no call could ever use."""
+    wire = _wire(monkeypatch)
+    with caplog.at_level(logging.DEBUG):
+        assert await probe_api_key(provider, shape.format(SECRET)) is False
+    assert (wire.connected, wire.sent) == (0, b"")
+    assert _records_with_the_key(caplog) == []
+
+
+@pytest.mark.asyncio
+async def test_only_what_the_header_cannot_carry_is_refused(monkeypatch):
+    """The twin of the test above. A space in the middle is legal, and so is one in front of the key
+    when a scheme stands before it: there, the provider says what it thinks of the key."""
+    for provider, key in (("anthropic", "two words"), ("openai", " in-front")):
+        wire = _wire(monkeypatch, 401)
+        assert await probe_api_key(provider, key) is False
+        assert key.encode() in wire.sent
+    wire = _wire(monkeypatch)
+    assert await probe_api_key("anthropic", " in-front") is False
+    assert wire.connected == 0
+
+
+@pytest.mark.asyncio
+async def test_a_provider_the_table_cannot_probe_is_not_judged_by_a_header(monkeypatch):
+    """What its credential looks like is not known here: some are documents of several lines."""
+    wire = _wire(monkeypatch)
+    assert await probe_api_key("mystery-provider", "line one\nline two\n") is True
+    assert wire.connected == 0
 
 
 @pytest.mark.asyncio

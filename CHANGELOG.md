@@ -1,13 +1,30 @@
 # Changelog
 
-## Unreleased — outages and the model listing
+## Unreleased — outages, the model listing, a tenant's keys and the ladder
 
 - **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
   and `unavailable_class` names a provider's "this model is gone", both by walking the exception
   chain against a fixed vocabulary. An exception whose text cannot be read yields `""`.
+  `CreditLatch` holds the last refusal for money for a window (900 s by default), for the status
+  page that is read between two calls: `ok` or `no_credits`, and the marker behind it.
 - **`cogno_synapse.model_listing`**: `LiveModels` asks a provider which models it still serves,
   caches the answer and fails open. A 200 that carries no usable model id is `UNAVAILABLE`, is
   logged with a fixed-vocabulary line and is never cached.
+- **`cogno_synapse.api_keys`**: the store of the keys a deployment's tenants bring. `ApiKeyStore` is
+  the port, `ApiKeyRecord` what may be shown of a key, `InMemoryApiKeyStore` the reference for
+  development and tests, `mask_key` the display hint (nothing of a key shorter than 20 characters).
+  `key_validator` is one
+  `(provider, api_key) -> bool` over `probe_api_key` and the probes a caller has of its own.
+- **`cogno_synapse.ladder`**: `ModelLadder(catalog)` reads the catalog a caller passes: the model of a
+  complexity band, the rung above a model, and a provider's rungs in order. No catalog ships with it.
+- **Fixed: `event=byok_probe_error` could write the key.** It printed the exception's text, and the
+  HTTP client's error for an illegal header value (a key pasted with a line break in it) quotes the
+  whole header. The line now carries the exception's class name.
+- **Fixed: the Gemini probe put the key in the URL**, which `httpx` writes at INFO. It goes in the
+  `x-goog-api-key` header, as `GeminiEmbedder` already sends it.
+- **`probe_api_key` refuses a key its provider's header cannot carry** (a control character, a space
+  at either end of the header's value): `False`, before there is a request. It used to read as valid
+  because the request failed, and `httpcore` wrote the refused header at DEBUG.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 

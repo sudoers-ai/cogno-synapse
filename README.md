@@ -77,8 +77,32 @@ table cannot probe, and equally a 429, a 5xx or a 404 from a provider we did rea
 logged as `event=byok_probe_inconclusive`, so a rotted probe URL is fail-open but not silent).
 A 429 is a rate limit, a 5xx is their infrastructure, a 404 is *our* URL — none is evidence
 about the key, and a wrongly-invalidated key locks a paying user out of their own models. A
-*blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
+*blank* key is never trusted, nor one that a header cannot carry (a control character in it, a space
+at the end): `False`, with no request made. The key travels in a header, never in the URL, because
+`httpx` writes the URL of every request at INFO. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
+
+### The keys a tenant brings
+
+`cogno_synapse.api_keys` is what a BYOK deployment keeps once a key is known to work: one key per
+(tenant, provider), behind the `ApiKeyStore` port.
+
+```python
+from cogno_synapse import InMemoryApiKeyStore, key_validator
+
+validate = key_validator({"mysearch": probe_my_search_key})     # your own probes, by provider name
+store = InMemoryApiKeyStore()                                   # development and tests
+
+record = await store.upsert("acme", "openai", key, is_valid=await validate("openai", key))
+record.key_hint                                                 # "abc…wxyz": what a screen may show
+await store.get_key("acme", "openai")                           # the value, for the call that spends it
+```
+
+`list_keys` returns `ApiKeyRecord`s (the hint, the verdict, the dates) and never a value; `get_key`
+is the one read that does. `key_validator` sends the providers you name to a probe of yours,
+`(api_key) -> bool`, and every other one to `probe_api_key`. The in-memory store holds the values in
+plain text and forgets them with the process: a deployment writes its own adapter and encrypts the
+value column. Which providers are offered, and who may set a key, are the caller's.
 
 ## Does this model still exist?
 
@@ -121,6 +145,21 @@ only the second clears on its own. The whole chain is read (`ExceptionGroup` mem
 contexts), and what comes back is from a closed alphabet, never the provider's text, so it can go
 on a log line or a status page.
 
+`CreditLatch` keeps the answer for the status page, which is read between two calls:
+
+```python
+from cogno_synapse import CREDIT_OK, CreditLatch
+
+credit = CreditLatch()                                # one per process; window_s=900 by default
+credit.note(evidence)                                 # beside the alert above
+
+degraded = credit.status() != CREDIT_OK               # "no_credits" or "ok"
+credit.evidence()                                     # "insufficient_quota", or "" when it is ok
+```
+
+It expires: nothing here hears that credit was added, and an outage that goes on re-arms it on every
+call that fails.
+
 `unavailable_class(exc)` answers the other one that waiting does not fix: the provider **no longer
 serves this model**. It returns the class name (`"NotFoundError"`) when an exception of the chain
 is a provider's own and its class says "not found" or "deprecated", and `""` otherwise. A bare 404
@@ -140,6 +179,26 @@ chain = FallbackBackend(
 )
 text, tin, tout = await chain.generate(system, prompt)
 ```
+
+## A ladder of your models
+
+`ModelLadder` reads a catalog **you** pass, and answers which model a turn of a given complexity takes
+and which one is the rung above another:
+
+```python
+from cogno_synapse import ModelLadder
+
+ladder = ModelLadder({"providers": {"openai": {
+    "tiers": ["small-model", "middle-model", "large-model"],        # your order, lowest first
+    "routing": {"LOW": "small-model", "EXPERT": "large-model"},     # your bands and targets
+}}})
+ladder.route_for("openai", "expert")            # "large-model"
+ladder.next_tier("openai", "small-model")       # "middle-model"; None at the top
+ladder.tiers("openai")                          # the rungs, in order
+```
+
+The library ships no catalog: no model, no price order, no default. A provider or a band that yours
+does not have answers `[]` or `None`. When to climb, and the ceiling, are the host's.
 
 ## A schema with the request
 
@@ -177,7 +236,7 @@ else:
 
 ## Scope
 
-This library is **transport only** — it produces raw token counts but does not price them (the host does), and it carries no business model-ladder/`_FALLBACK_MATRIX` (also host). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
+This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's). It produces raw token counts but does not price them (the host does), and it carries no model list or business ladder (also host: `ModelLadder` only reads the catalog it is given). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
 
 ## The Cogno ecosystem
 
