@@ -80,6 +80,52 @@ about the key, and a wrongly-invalidated key locks a paying user out of their ow
 *blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
 
+## Does this model still exist?
+
+Providers deactivate models, and a configuration that names one keeps reading as valid until its
+first call fails. `LiveModels` asks the provider's free listing, once a day per key:
+
+```python
+from cogno_synapse import LiveModels
+
+live = LiveModels()                                   # one per process: it is the cache
+listing = await live.listing("openai", key)           # refresh=True asks again
+if listing.refuses("gpt-4o-mini"):                    # live, and the model is not in it
+    ...
+```
+
+`listing.status` is `live`, `unavailable`, `no_listing` or `no_key`, and **only `live` can refuse**:
+a listing that did not answer, or that named no model at all, says nothing about yours. The shipped table covers `openai` and
+`groq`, whose listing returns the very ids a call uses; pass `listings={name: url}` for another
+OpenAI-shaped endpoint with a Bearer key. Nothing here makes a billed call, and the key is neither
+logged nor returned.
+
+## Which outage is this exception?
+
+`no_credit_refusal(exc)` says whether a provider refused a call **for money**, and answers with the
+evidence: a billing marker such as `insufficient_quota`, or `http_402`; `""` for everything else.
+
+```python
+from cogno_synapse import no_credit_refusal
+
+try:
+    text, tin, tout = await chain.generate(system, prompt)
+except Exception as exc:
+    if evidence := no_credit_refusal(exc):
+        alert(evidence)          # add credit, or route elsewhere: this one does not clear itself
+    raise
+```
+
+Out of credit and rate limited arrive on the same 429, so a status alone cannot tell them apart;
+only the second clears on its own. The whole chain is read (`ExceptionGroup` members, causes,
+contexts), and what comes back is from a closed alphabet, never the provider's text, so it can go
+on a log line or a status page.
+
+`unavailable_class(exc)` answers the other one that waiting does not fix: the provider **no longer
+serves this model**. It returns the class name (`"NotFoundError"`) when an exception of the chain
+is a provider's own and its class says "not found" or "deprecated", and `""` otherwise. A bare 404
+is not enough, and neither is a store's own `NotFoundError`.
+
 ## Resilient fallback — over `cogno-homeo`
 
 `FallbackBackend` tries an ordered chain, first success wins, last error propagates. The loop runs on [`cogno-homeo`](https://github.com/sudoers-ai/cogno-homeo)'s `resilient_call`, so you can opt into a circuit breaker, retry/backoff, and a metrics seam — with none supplied it behaves like the historical "try each once" chain:

@@ -157,6 +157,19 @@ is raised by `OpenAIEmbedder` when the provider answered but the response cannot
 be mapped back to the inputs — returning empty vectors instead would write silent
 corruption into a store.
 
+**Out of credit is not a rate limit.** Both arrive as a 429, and only the second clears on its
+own. `no_credit_refusal(exc)` reads the whole chain of what you caught and returns the evidence
+(`"insufficient_quota"`, `"http_402"`, …) or `""`. Ask it BEFORE you decide to fall back: a turn
+that a fallback chain saved still says that an account ran dry. How long a refusal stays on a
+health page, and who is told, are the host's.
+
+**A model that is gone fails every call that names it.** `unavailable_class(exc)` returns the
+class name of a provider's "not found / deprecated" error in the chain, or `""`. It does not say
+which model: you know which one you asked for, and the provider's text is not the place to read it.
+`LiveModels` finds the same fact before a call does: check a routing against
+`(await live.listing(provider, key)).refuses(model)` when it is saved, and once a day after that.
+Whose key asks, and which models a console offers, are the host's.
+
 ## 6. Tokens
 
 `generate` returns `(text, tokens_in, tokens_out)` and `EmbeddingUsage` tracks
