@@ -106,7 +106,10 @@ async def probe_api_key(
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(url, headers=headers, params=params)
     except Exception as exc:  # noqa: BLE001 — a network error must not brand a legit key invalid
-        log.warning("event=byok_probe_error provider=%s error=%s — treating as valid", provider, exc)
+        # The class, never the text: a key with a line break in it is an illegal header value, and the
+        # client's error quotes the header.
+        log.warning("event=byok_probe_error provider=%s error=%s — treating as valid",
+                    provider, type(exc).__name__)
         return True
     if resp.status_code >= 400 and resp.status_code not in (401, 403):
         # Inconclusive, not a rejection — but this branch now WAIVES the key, so it must not be

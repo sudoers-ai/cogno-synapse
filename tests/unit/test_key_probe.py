@@ -158,6 +158,24 @@ async def test_a_network_error_never_brands_a_legit_key_invalid(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_failed_request_is_logged_by_its_class_because_its_text_can_quote_the_key(
+        monkeypatch, caplog):
+    """A key pasted with a line break in it is an illegal header value, and the HTTP client says
+    so by quoting the header, key and all. The line carries the exception's class."""
+    key = "invented-value\n"
+
+    class _Refusing(_Client):
+        async def get(self, url, headers=None, params=None):
+            raise httpx.LocalProtocolError(f"Illegal header value {headers['Authorization']!r}")
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kw: _Refusing())
+    with caplog.at_level(logging.DEBUG):
+        assert await probe_api_key("openai", key) is True
+    assert "event=byok_probe_error provider=openai error=LocalProtocolError" in caplog.text
+    assert "invented-value" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_an_unprobeable_provider_is_trusted_without_touching_the_network(monkeypatch):
     """A provider the table cannot probe is trusted — but the trust must come from NOT
     calling, not from a call that failed. The fail-open branch turns a raised error into

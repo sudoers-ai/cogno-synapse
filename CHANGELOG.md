@@ -16,6 +16,9 @@
   `(provider, api_key) -> bool` over `probe_api_key` and the probes a caller has of its own.
 - **`cogno_synapse.ladder`**: `ModelLadder(catalog)` reads the catalog a caller passes: the model of a
   complexity band, the rung above a model, and a provider's rungs in order. No catalog ships with it.
+- **Fixed: `event=byok_probe_error` could write the key.** It printed the exception's text, and the
+  HTTP client's error for an illegal header value (a key pasted with a line break in it) quotes the
+  whole header. The line now carries the exception's class name.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 
