@@ -19,6 +19,11 @@
 - **Fixed: `event=byok_probe_error` could write the key.** It printed the exception's text, and the
   HTTP client's error for an illegal header value (a key pasted with a line break in it) quotes the
   whole header. The line now carries the exception's class name.
+- **Fixed: the Gemini probe put the key in the URL**, which `httpx` writes at INFO. It goes in the
+  `x-goog-api-key` header, as `GeminiEmbedder` already sends it.
+- **`probe_api_key` refuses a key its provider's header cannot carry** (a control character, a space
+  at either end of the header's value): `False`, before there is a request. It used to read as valid
+  because the request failed, and `httpcore` wrote the refused header at DEBUG.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 

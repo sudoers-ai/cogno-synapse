@@ -63,5 +63,9 @@ backend that calls them.
 - `generate_retryable` prints the exception with `%s`. That text comes from the SDK or the
   provider, not from this library, so what it contains is theirs.
 - `bad_timeout_env` prints the variable's value (`%r`), which is the operator's own setting.
+- The HTTP client has loggers of its own: `httpx` writes the URL of each request at INFO, and
+  `httpcore` the steps of it at DEBUG, with the header it refused when there is one. `probe_api_key`
+  sends the key in a header and never in the URL, and makes no request with a key that a header
+  cannot carry, so none of those lines has the key (`tests/unit/test_key_probe.py`).
 
 Everything else is a closed name, a count, a status, a model id or a digest.

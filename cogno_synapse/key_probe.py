@@ -7,7 +7,10 @@ so the probe has to be cheap, side-effect free, and fast.
 
 Every provider offers the same cheap shape: an authenticated GET that costs nothing
 (list-models, or ``/user``). This module is that one call plus the per-provider auth dialect
-(``Authorization: Bearer``, ``x-api-key``, a ``key`` query parameter, ``xi-api-key``).
+(``Authorization: Bearer``, ``x-api-key``, ``x-goog-api-key``, ``xi-api-key``).
+
+Every dialect is a HEADER, never the query string: the HTTP client writes the URL of each request on
+an INFO line of its own, and a provider keeps it in an access log.
 
 **The bias is fail-OPEN, and the line it draws is "did the provider make a statement about
 THIS CREDENTIAL?"** Only a 401 and a 403 do: the verdict is ``status_code not in (401, 403)``.
@@ -30,7 +33,10 @@ verdict fails open, the signal does not disappear — and the dialect assertions
 ``tests/unit/test_key_probe.py``, which check the request that was BUILT rather than the
 boolean that came back, become the load-bearing cover for that half.
 
-The one thing that is never trusted is a *blank* key: "unverifiable" is not "empty".
+What is never trusted is a *blank* key ("unverifiable" is not "empty"), and one that this
+provider's header cannot carry: a control character anywhere in it, or a space at either end of the
+header's value. That is a paste gone wrong and no call could ever use it. It is refused before there
+is a request, because the HTTP client's own DEBUG line quotes the header it could not send.
 
 The default table covers the providers a BYOK console usually offers, which is not the same
 list as the providers :mod:`cogno_synapse.factory` can build a backend for — a voice provider
@@ -44,6 +50,7 @@ this module — owns which providers it offers.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from typing import Mapping, Optional, Tuple
 
 import httpx
@@ -64,19 +71,23 @@ API_KEY_PROBES: "dict[str, tuple[str, str]]" = {
 }
 
 
-def _auth(api_key: str, style: str) -> "tuple[dict[str, str], dict[str, str]]":
-    """``(headers, params)`` carrying ``api_key`` in ``style``'s dialect."""
+def _auth(api_key: str, style: str) -> "dict[str, str]":
+    """The headers carrying ``api_key`` in ``style``'s dialect."""
     headers: "dict[str, str]" = {}
-    params: "dict[str, str]" = {}
     if style == "bearer":
         headers["Authorization"] = f"Bearer {api_key}"
     elif style == "anthropic":
         headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
     elif style == "gemini":
-        params["key"] = api_key
+        headers["x-goog-api-key"] = api_key
     elif style == "xi":
         headers["xi-api-key"] = api_key
-    return headers, params
+    return headers
+
+
+def _can_be_sent(value: str) -> bool:
+    """May ``value`` be a header's value? No control character, and no space at either end."""
+    return value == value.strip() and not any(unicodedata.category(c) == "Cc" for c in value)
 
 
 async def probe_api_key(
@@ -91,23 +102,26 @@ async def probe_api_key(
     ``probes`` overrides the shipped :data:`API_KEY_PROBES` table (pass
     ``{**API_KEY_PROBES, "myprovider": (url, "bearer")}`` to extend it).
 
-    Returns ``False`` for a blank key and for a credential the provider actively rejected —
-    and nothing else: the verdict is ``status_code not in (401, 403)``. Every other outcome is
-    inconclusive and reads ``True`` for a non-empty key: a transport error, a provider this
-    table cannot probe, and any other status, a 429/404/5xx included (those are logged as
-    ``event=byok_probe_inconclusive``). See the fail-open bias in the module docstring."""
+    Returns ``False`` for a blank key, for one the provider's header cannot carry (a control
+    character, or a space at either end of the header's value; no request is made) and for a
+    credential the provider actively rejected — and nothing else: the verdict is
+    ``status_code not in (401, 403)``. Every other outcome is inconclusive and reads ``True`` for a
+    non-empty key: a transport error, a provider this table cannot probe, and any other status, a
+    429/404/5xx included (those are logged as ``event=byok_probe_inconclusive``). See the
+    fail-open bias in the module docstring."""
     table = API_KEY_PROBES if probes is None else probes
     spec = table.get((provider or "").lower())
     if spec is None or not api_key:
         return bool(api_key)                     # unknown provider → trust a non-empty key
     url, style = spec
-    headers, params = _auth(api_key, style)
+    headers = _auth(api_key, style)
+    if not all(_can_be_sent(value) for value in headers.values()):
+        return False
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(url, headers=headers, params=params)
+            resp = await client.get(url, headers=headers)
     except Exception as exc:  # noqa: BLE001 — a network error must not brand a legit key invalid
-        # The class, never the text: a key with a line break in it is an illegal header value, and the
-        # client's error quotes the header.
+        # The class, never the text: a client's error can quote the header that carries the key.
         log.warning("event=byok_probe_error provider=%s error=%s — treating as valid",
                     provider, type(exc).__name__)
         return True

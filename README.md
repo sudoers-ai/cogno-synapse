@@ -77,7 +77,9 @@ table cannot probe, and equally a 429, a 5xx or a 404 from a provider we did rea
 logged as `event=byok_probe_inconclusive`, so a rotted probe URL is fail-open but not silent).
 A 429 is a rate limit, a 5xx is their infrastructure, a 404 is *our* URL — none is evidence
 about the key, and a wrongly-invalidated key locks a paying user out of their own models. A
-*blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
+*blank* key is never trusted, nor one that a header cannot carry (a control character in it, a space
+at the end): `False`, with no request made. The key travels in a header, never in the URL, because
+`httpx` writes the URL of every request at INFO. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
 
 ### The keys a tenant brings
