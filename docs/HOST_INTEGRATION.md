@@ -16,7 +16,8 @@ is the human-facing companion to `examples/host_min.py`.
 | --- | --- |
 | Backend protocols + concrete backends + factory + fallback | **synapse** |
 | Resilience (circuit breaker / retry / metrics) | **cogno-homeo** (via `FallbackBackend`) |
-| Which model per role/tenant, model ladders (`_FALLBACK_MATRIX`) | **host** |
+| Reading a ladder: the model of a band, the rung above (`ModelLadder`) | **synapse** |
+| Which model per role/tenant, the ladder's rungs, order and targets, when to climb | **host** |
 | The shape of a BYOK key store (`ApiKeyStore`, its record, the mask), the validator over the probes | **synapse** |
 | Where a tenant's key is stored, its encryption and rotation, which providers are offered, who may set one (no tenant-key contextvar here) | **host** |
 | Token **counting** (raw `tokens_in/out`) | synapse (returned per call) |
@@ -122,7 +123,8 @@ chain = FallbackBackend(
 ```
 
 The business model ladder (which models in which order per tenant) is **host**
-policy — synapse just runs the chain you build.
+policy — synapse just runs the chain you build. `ModelLadder(catalog)` reads that
+ladder for you (`route_for`, `next_tier`, `tiers`) and ships no catalog.
 
 ### A schema with the request (`StructuredBackend`)
 

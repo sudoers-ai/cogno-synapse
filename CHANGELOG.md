@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — outages, the model listing and a tenant's keys
+## Unreleased — outages, the model listing, a tenant's keys and the ladder
 
 - **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
   and `unavailable_class` names a provider's "this model is gone", both by walking the exception
@@ -12,6 +12,8 @@
   the port, `ApiKeyRecord` what may be shown of a key, `InMemoryApiKeyStore` the reference for
   development and tests, `mask_key` the display hint. `key_validator` is one
   `(provider, api_key) -> bool` over `probe_api_key` and the probes a caller has of its own.
+- **`cogno_synapse.ladder`**: `ModelLadder(catalog)` reads the catalog a caller passes: the model of a
+  complexity band, the rung above a model, and a provider's rungs in order. No catalog ships with it.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 

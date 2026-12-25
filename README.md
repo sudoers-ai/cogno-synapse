@@ -163,6 +163,26 @@ chain = FallbackBackend(
 text, tin, tout = await chain.generate(system, prompt)
 ```
 
+## A ladder of your models
+
+`ModelLadder` reads a catalog **you** pass, and answers which model a turn of a given complexity takes
+and which one is the rung above another:
+
+```python
+from cogno_synapse import ModelLadder
+
+ladder = ModelLadder({"providers": {"openai": {
+    "tiers": ["small-model", "middle-model", "large-model"],        # your order, lowest first
+    "routing": {"LOW": "small-model", "EXPERT": "large-model"},     # your bands and targets
+}}})
+ladder.route_for("openai", "expert")            # "large-model"
+ladder.next_tier("openai", "small-model")       # "middle-model"; None at the top
+ladder.tiers("openai")                          # the rungs, in order
+```
+
+The library ships no catalog: no model, no price order, no default. A provider or a band that yours
+does not have answers `[]` or `None`. When to climb, and the ceiling, are the host's.
+
 ## A schema with the request
 
 Some providers take a JSON Schema with the request and constrain the reply to it. A backend that can do that satisfies `StructuredBackend`; one that cannot is called through `generate` exactly as before. Nothing calls this by itself — a caller opts in per call:
@@ -199,7 +219,7 @@ else:
 
 ## Scope
 
-This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's). It produces raw token counts but does not price them (the host does), and it carries no business model-ladder/`_FALLBACK_MATRIX` (also host). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
+This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's). It produces raw token counts but does not price them (the host does), and it carries no model list or business ladder (also host: `ModelLadder` only reads the catalog it is given). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
 
 ## The Cogno ecosystem
 

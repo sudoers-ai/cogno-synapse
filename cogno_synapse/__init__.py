@@ -46,6 +46,7 @@ from cogno_synapse.factory import (
     create_backend, create_embedder, parse_model_string,
     openai_compatible_providers, provider_base_url, provider_key_env,
 )
+from cogno_synapse.ladder import ModelLadder
 from cogno_synapse.key_probe import API_KEY_PROBES, probe_api_key
 from cogno_synapse.api_keys import (
     ApiKeyRecord, ApiKeyStore, ApiKeyValidator, InMemoryApiKeyStore, key_validator, mask_key,
@@ -93,6 +94,7 @@ __all__ = [
     "openai_compatible_providers",
     "provider_base_url",
     "provider_key_env",
+    "ModelLadder",
     "API_KEY_PROBES",
     "probe_api_key",
     "ApiKeyRecord",
