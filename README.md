@@ -101,6 +101,11 @@ only the second clears on its own. The whole chain is read (`ExceptionGroup` mem
 contexts), and what comes back is from a closed alphabet, never the provider's text, so it can go
 on a log line or a status page.
 
+`unavailable_class(exc)` answers the other one that waiting does not fix: the provider **no longer
+serves this model**. It returns the class name (`"NotFoundError"`) when an exception of the chain
+is a provider's own and its class says "not found" or "deprecated", and `""` otherwise. A bare 404
+is not enough, and neither is a store's own `NotFoundError`.
+
 ## Resilient fallback — over `cogno-homeo`
 
 `FallbackBackend` tries an ordered chain, first success wins, last error propagates. The loop runs on [`cogno-homeo`](https://github.com/sudoers-ai/cogno-homeo)'s `resilient_call`, so you can opt into a circuit breaker, retry/backoff, and a metrics seam — with none supplied it behaves like the historical "try each once" chain:

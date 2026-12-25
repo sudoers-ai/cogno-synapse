@@ -47,7 +47,7 @@ from cogno_synapse.factory import (
     openai_compatible_providers, provider_base_url, provider_key_env,
 )
 from cogno_synapse.key_probe import API_KEY_PROBES, probe_api_key
-from cogno_synapse.outages import no_credit_refusal
+from cogno_synapse.outages import no_credit_refusal, unavailable_class
 from cogno_synapse.errors import SynapseError, MissingAPIKeyError, InvalidAPIKeyError, EmbeddingResponseError
 
 __all__ = [
@@ -92,6 +92,7 @@ __all__ = [
     "API_KEY_PROBES",
     "probe_api_key",
     "no_credit_refusal",
+    "unavailable_class",
     "SynapseError",
     "MissingAPIKeyError",
     "InvalidAPIKeyError",

@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from cogno_synapse import no_credit_refusal
+from cogno_synapse import InvalidAPIKeyError, no_credit_refusal, unavailable_class
 
 if sys.version_info < (3, 11):
     from exceptiongroup import ExceptionGroup       # what anyio's TaskGroup raises on 3.10
@@ -126,3 +126,41 @@ def test_a_cycle_ends_and_nothing_is_nothing():
     a, b = Exception("a"), Exception("b")
     a.__cause__, b.__cause__ = b, a
     assert no_credit_refusal(a) == "" and no_credit_refusal(None) == ""
+
+
+# ── the model is gone ────────────────────────────────────────────────────────────────
+def _error(name: str, module: str, message: str = "") -> Exception:
+    """An instance of a class NAMED like the provider's, living in the provider's module."""
+    return type(name, (Exception,), {"__module__": module})(message)
+
+
+@pytest.mark.parametrize("name,module", [
+    ("NotFoundError", "openai"),
+    ("NotFoundError", "anthropic._exceptions"),
+    ("NotFound", "google.api_core.exceptions"),
+    ("ModelDeprecatedError", "cogno_synapse.errors"),
+])
+def test_a_providers_class_that_says_the_model_is_gone(name, module):
+    exc = _error(name, module, "Error code: 404 - the model has been deprecated")
+    assert unavailable_class(exc) == name
+    assert unavailable_class(_group(ValueError("the other call"), exc)) == name
+    assert unavailable_class(_four_deep(exc)) == name
+
+
+@pytest.mark.parametrize("exc", [
+    _error("RateLimitError", "openai", "the model was not found"),     # the class decides, not the text
+    _error("NotFoundError", "mystore.documents", "no such document"),  # not a provider's class
+    _error("NotFoundError", "openai_compat_shim", "404"),              # a root is matched whole
+    InvalidAPIKeyError("rejected"),
+    RuntimeError("Error code: 404 - not found"),
+    None,
+    "not an exception",
+], ids=repr)
+def test_every_other_failure_is_not_a_missing_model(exc):
+    assert unavailable_class(exc) == ""
+
+
+def test_the_sdks_own_class_is_recognised():
+    """The names above are doubles; this is the class the OpenAI backend really lets through."""
+    openai = pytest.importorskip("openai", reason="the [openai] extra")
+    assert unavailable_class(openai.NotFoundError.__new__(openai.NotFoundError)) == "NotFoundError"

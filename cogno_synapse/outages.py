@@ -2,17 +2,21 @@
 
 A backend raises whatever its SDK raised (``cogno_synapse.errors`` types only the auth case), and
 ``_obs`` knows one more thing about it: whether the status is worth a retry. This module answers
-a question neither does, and patience does not help with: **has the provider refused for money?**
-:func:`no_credit_refusal` answers it. That is an operator's action (add credit, or route
-elsewhere), it does not clear on its own, and it arrives on the same 429 as a rate limit, which
-does clear.
+two questions neither does, and patience does not help with either:
+
+* :func:`no_credit_refusal` — has the provider refused for MONEY? That is an operator's action
+  (add credit, or route elsewhere), and it arrives on the same 429 as a rate limit, which clears
+  on its own.
+* :func:`unavailable_class` — does the provider no longer serve this MODEL? A model that was
+  deactivated fails every call that names it until somebody changes the name.
 
 It reads the whole chain. The error that matters is rarely the outermost one: a pipeline that runs
 two calls in a ``TaskGroup`` sees ``ExceptionGroup: unhandled errors in a TaskGroup (1
 sub-exception)``, a line that is true and says nothing.
 
-**A closed alphabet comes out, never the provider's text**, which can quote the prompt, a request
-id or an organisation. What is returned here is safe on a log line and on a status page. Nothing
+**The provider's text never comes out**, because it can quote the prompt, a request id or an
+organisation: what is returned is a marker from a closed list, or the name of a class. Both are
+safe on a log line and on a status page. Nothing
 here logs, and nothing here decides what to do about it.
 """
 
@@ -43,6 +47,15 @@ _PAYMENT_REQUIRED = 402
 # How many exceptions of a chain to look at. The real one is usually two deep (the group, then
 # the SDK's error); the bound is against a cycle, not against depth.
 _CREDIT_WALK = 12
+_MODEL_WALK = 24
+
+#: The roots of the modules whose exception classes are a PROVIDER'S: the SDKs, and this library.
+#: Closed on purpose. A store's own ``NotFoundError`` is not a model outage.
+PROVIDER_MODULES = frozenset({"openai", "anthropic", "groq", "google", "mistralai",
+                              "cogno_synapse"})
+
+# What a provider's class NAME says when the model is gone, casefolded.
+_UNAVAILABLE_NAMES = ("notfound", "not_found", "deprecat")
 
 
 def _walk(exc: Any, limit: int) -> "list[BaseException]":
@@ -106,4 +119,28 @@ def no_credit_refusal(exc: "Optional[BaseException]") -> str:
     return ""
 
 
-__all__ = ["no_credit_refusal"]
+def _names_unavailable(cls: type) -> bool:
+    name = cls.__name__.casefold()
+    return any(marker in name for marker in _UNAVAILABLE_NAMES)
+
+
+def unavailable_class(exc: Any) -> str:
+    """The CLASS name of the provider's «model not found / deprecated» error in ``exc``'s chain,
+    or ``""``. Never raises.
+
+    Read off the class, never off the message or the status: its module must belong to a provider
+    (:data:`PROVIDER_MODULES`) and its name must say it. A bare 404 is not enough, because a tool
+    can 404 for reasons of its own. WHICH model it was is not answered here: the caller knows the
+    model it asked for."""
+    try:
+        for item in _walk(exc, _MODEL_WALK):
+            cls = type(item)
+            root = (getattr(cls, "__module__", "") or "").split(".", 1)[0]
+            if root in PROVIDER_MODULES and _names_unavailable(cls):
+                return cls.__name__
+    except Exception:  # noqa: BLE001 — a diagnosis must not replace the exception
+        return ""
+    return ""
+
+
+__all__ = ["PROVIDER_MODULES", "no_credit_refusal", "unavailable_class"]
