@@ -166,6 +166,9 @@ health page, and who is told, are the host's.
 **A model that is gone fails every call that names it.** `unavailable_class(exc)` returns the
 class name of a provider's "not found / deprecated" error in the chain, or `""`. It does not say
 which model: you know which one you asked for, and the provider's text is not the place to read it.
+`LiveModels` finds the same fact before a call does: check a routing against
+`(await live.listing(provider, key)).refuses(model)` when it is saved, and once a day after that.
+Whose key asks, and which models a console offers, are the host's.
 
 ## 6. Tokens
 

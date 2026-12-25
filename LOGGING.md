@@ -31,6 +31,7 @@ tenant context). Nothing here attaches a handler, sets a formatter or calls `bas
 | `cogno_synapse.ollama` | `OllamaBackend` and `OllamaEmbedder` |
 | `cogno_synapse.openai_embedder`, `cogno_synapse.gemini_embedder`, `cogno_synapse.bedrock_embedder` | the cloud embedders |
 | `cogno_synapse.key_probe` | `probe_api_key` |
+| `cogno_synapse.model_listing` | `LiveModels` |
 | `cogno_synapse.tool_parsing` | `parse_tool_calls_from_text` |
 
 `cogno_synapse/_obs.py` has no logger of its own: its three helpers write to the logger of the
@@ -52,6 +53,7 @@ backend that calls them.
 | WARNING | `embed_endpoint_missing` | `cogno_synapse.ollama` | `base_url` (prefixed `stage=synapse`) | this Ollama has no `/api/embed`; the legacy endpoint is used and embedding tokens meter as 0. Once per instance |
 | WARNING | `byok_probe_error` | `cogno_synapse.key_probe` | `provider error` | the probe could not reach the provider; the key reads valid. `error` is the exception's own text |
 | WARNING | `byok_probe_inconclusive` | `cogno_synapse.key_probe` | `provider status` | any status ≥ 400 other than 401/403; the key reads valid |
+| WARNING | `model_listing_unavailable` | `cogno_synapse.model_listing` | `provider status` or `provider error` | the listing answered another status than 200, answered 200 with no model id in it (`status=empty`), or the request failed; no model is refused and nothing is cached. `error` is the exception's class name, never its text |
 | WARNING | — | each cloud backend and embedder | — | prose, no `event=`: `<VAR> not set — … calls will fail` (Bedrock: `AWS credentials not fully set — … may fail`), at construction |
 | INFO | — | `cogno_synapse.tool_parsing` | — | prose, no `event=`: `parse_tool_calls: <n> via XML tags` / `via inline JSON` / `via bracket tags`, when text yields tool calls |
 

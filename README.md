@@ -80,6 +80,26 @@ about the key, and a wrongly-invalidated key locks a paying user out of their ow
 *blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
 
+## Does this model still exist?
+
+Providers deactivate models, and a configuration that names one keeps reading as valid until its
+first call fails. `LiveModels` asks the provider's free listing, once a day per key:
+
+```python
+from cogno_synapse import LiveModels
+
+live = LiveModels()                                   # one per process: it is the cache
+listing = await live.listing("openai", key)           # refresh=True asks again
+if listing.refuses("gpt-4o-mini"):                    # live, and the model is not in it
+    ...
+```
+
+`listing.status` is `live`, `unavailable`, `no_listing` or `no_key`, and **only `live` can refuse**:
+a listing that did not answer, or that named no model at all, says nothing about yours. The shipped table covers `openai` and
+`groq`, whose listing returns the very ids a call uses; pass `listings={name: url}` for another
+OpenAI-shaped endpoint with a Bearer key. Nothing here makes a billed call, and the key is neither
+logged nor returned.
+
 ## Which outage is this exception?
 
 `no_credit_refusal(exc)` says whether a provider refused a call **for money**, and answers with the
