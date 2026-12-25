@@ -36,7 +36,14 @@
     `…: AuthenticationError status=401` (Bedrock: `… code=AccessDeniedException`). It is raised
     `from None`, so its traceback does not print the provider's exception; code still finds that
     exception at `__context__`, and `no_credit_refusal` and `unavailable_class` read it there.
-  - A test reads every log call and every `raise` of the package from its source.
+  - A test reads every log call and every `raise` of the package from its source. It follows an
+    exception into a helper that logs its argument, knows a logger by its other names, and refuses a
+    `raise` in a handler that is not `from None`.
+- **A password in the `base_url` of an Ollama backend or embedder is written nowhere.**
+  `event=embed_endpoint_missing` logs the scheme, host and port of `base_url`. `user:password@` leaves
+  the URL and is sent as basic authentication, the header the HTTP client already made of it: that
+  client writes the URL of each request at INFO and quotes it in `httpx.HTTPStatusError`. A `base_url`
+  that does not read as a URL is still an `httpx.InvalidURL`, whose text no longer quotes it.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 
