@@ -56,11 +56,15 @@ def key_validator(
     return validate
 
 
+#: The shortest key the hint shows anything of. Seven characters are about a third of it.
+_SHORTEST_SHOWN = 20
+
+
 def mask_key(api_key: str) -> str:
     """The hint a screen may show: the first 3 characters and the last 4 (``abc…wxyz``).
 
-    A key of 8 characters or fewer shows none of them (``****``)."""
-    if len(api_key) <= 8:
+    A key shorter than 20 characters shows none of them (``****``): seven would be too much of it."""
+    if len(api_key) < _SHORTEST_SHOWN:
         return "****"
     return f"{api_key[:3]}…{api_key[-4:]}"
 

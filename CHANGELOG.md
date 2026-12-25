@@ -12,7 +12,8 @@
   logged with a fixed-vocabulary line and is never cached.
 - **`cogno_synapse.api_keys`**: the store of the keys a deployment's tenants bring. `ApiKeyStore` is
   the port, `ApiKeyRecord` what may be shown of a key, `InMemoryApiKeyStore` the reference for
-  development and tests, `mask_key` the display hint. `key_validator` is one
+  development and tests, `mask_key` the display hint (nothing of a key shorter than 20 characters).
+  `key_validator` is one
   `(provider, api_key) -> bool` over `probe_api_key` and the probes a caller has of its own.
 - **`cogno_synapse.ladder`**: `ModelLadder(catalog)` reads the catalog a caller passes: the model of a
   complexity band, the rung above a model, and a provider's rungs in order. No catalog ships with it.

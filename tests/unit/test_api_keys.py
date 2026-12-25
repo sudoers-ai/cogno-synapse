@@ -30,8 +30,9 @@ class _Clock:
 # ── the mask ─────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("key,hint", [
     (KEY, "inv…-one"),
-    ("123456789", "123…6789"),       # nine: the first length that shows anything
-    ("12345678", "****"),            # eight shows nothing. Mutation: `< 8` shows seven of them
+    ("k012345678901234wxyz", "k01…wxyz"),    # twenty: the first length that shows anything
+    ("k01234567890123wxyz", "****"),         # nineteen
+    ("123456789", "****"),                   # nine: seven of them would be nearly the whole key
     ("a", "****"),
     ("", "****"),
 ])
