@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — outages and the model listing
+
+- **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
+  and `unavailable_class` names a provider's "this model is gone", both by walking the exception
+  chain against a fixed vocabulary. An exception whose text cannot be read yields `""`.
+- **`cogno_synapse.model_listing`**: `LiveModels` asks a provider which models it still serves,
+  caches the answer and fails open. A 200 that carries no usable model id is `UNAVAILABLE`, is
+  logged with a fixed-vocabulary line and is never cached.
+
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 
 - **New public API on `cogno_synapse.factory`** (also re-exported from the package root), exposing
