@@ -78,12 +78,15 @@ pip install "cogno-synapse[openai]"     # or [anthropic|groq|gemini|bedrock|llm]
 ```
 
 **An address with a password.** An Ollama behind basic authentication takes
-`base_url="http://user:password@host:11434"`. `OllamaBackend` and `OllamaEmbedder`
-send the two as the `Authorization` header and call the address without them, so no
-log line and no error text has them; the one line that names the address
-(`event=embed_endpoint_missing`) has its scheme, host and port. The attribute
-`base_url` keeps what you passed: do not log it. The cloud SDKs build their own
-requests, so put no password in the `base_url` of an OpenAI-compatible backend.
+`base_url="http://user:password@host:11434"`, and so does an OpenAI-compatible endpoint
+(`OpenAIBackend`, `OpenAIEmbedder`). The two are sent as the `Authorization` header, which
+for the second kind takes the place of the `api_key`, and the address is called without
+them, so no log line and no error text has them; the one line that names the address
+(`event=embed_endpoint_missing`) has its scheme, host and port. Percent-encode them (`/`
+is `%2F`, `@` is `%40`): an `@` that does not end a user and a password raises
+`httpx.InvalidURL` at construction, and the error does not quote the address. The attribute
+`base_url` keeps what you passed: do not log it. Do not put a password in
+`OPENAI_BASE_URL` either: the SDK reads that variable by itself.
 
 ### A tenant's own key (BYOK)
 

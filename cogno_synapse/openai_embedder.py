@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 import os
 
+from cogno_synapse._address import refuse_misplaced_password, without_password
 from cogno_synapse._math import cosine_similarity
 from cogno_synapse._obs import error_label
 from cogno_synapse.errors import EmbeddingResponseError, InvalidAPIKeyError
@@ -60,6 +61,7 @@ class OpenAIEmbedder:
         self.api_key = api_key or os.getenv("OPENAI_API_KEY", "")
         self.dimensions = dimensions
         self.timeout = timeout
+        refuse_misplaced_password(base_url or "")
         self.base_url = base_url
         # One lazily-built AsyncClient reused for the embedder's lifetime. The parent
         # measured 13-16s of repeated TLS handshakes when a client was built per call
@@ -73,7 +75,9 @@ class OpenAIEmbedder:
             import openai
             kwargs = {"api_key": self.api_key, "timeout": self.timeout}
             if self.base_url:
-                kwargs["base_url"] = self.base_url
+                kwargs["base_url"], headers = without_password(self.base_url)
+                if headers:                     # sent in place of the key, as httpx did from the URL
+                    kwargs["default_headers"] = headers
             self._client = openai.AsyncClient(**kwargs)
         return self._client
 

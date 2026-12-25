@@ -65,10 +65,13 @@ backend that calls them.
   `httpcore` the steps of it at DEBUG, with the header it refused when there is one. `probe_api_key`
   sends the key in a header and never in the URL, and makes no request with a key that a header
   cannot carry, so none of those lines has the key (`tests/unit/test_key_probe.py`).
-- A `base_url` can carry `user:password@`. The Ollama backend and embedder take them out of the URL
-  and send them as the authentication they stand for, so no line has them, `httpx`'s included. The
-  cloud SDKs build their own requests: a password in the `base_url` of an OpenAI-compatible backend is
-  in the URL that `httpx` writes at INFO. Pass that provider's key as `api_key` instead.
+- A `base_url` can carry `user:password@`. `OllamaBackend`, `OllamaEmbedder`, `OpenAIBackend` and
+  `OpenAIEmbedder` take them out of the URL and send them as the `Authorization` header they stand for,
+  so no line has them: not `httpx`'s at INFO, not the OpenAI SDK's or `httpcore`'s at DEBUG
+  (`tests/unit/test_base_url_password.py` reads every line of the root logger). A `base_url` with an `@`
+  anywhere else, as when the password has an unescaped `/`, is refused at construction by an error that
+  does not quote it. An address that an SDK reads from the environment by itself (`OPENAI_BASE_URL`)
+  never passes through this library: put no password in it.
 
 Everything else is a closed name, a count, a status, a model id or a digest.
 
