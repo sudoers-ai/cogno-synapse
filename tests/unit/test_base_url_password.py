@@ -1,7 +1,7 @@
 """A user and a password in a ``base_url`` are sent as a header, and written nowhere.
 
-The clients are the real ones, each with log lines of its own: the OpenAI SDK, ``httpx`` and ``httpcore``.
-Only the socket under them is a fake. Every record of the root logger at DEBUG is read, and so is every
+The clients are the real ones, each with log lines of its own: the OpenAI SDK, ``httpx`` and ``httpcore``,
+or the ``httpx2`` and ``httpcore2`` that a newer SDK brings. Only the socket under them is a fake. Every record of the root logger at DEBUG is read, and so is every
 text of the error that comes out.
 """
 
@@ -9,11 +9,17 @@ from __future__ import annotations
 
 import base64
 import functools
+import importlib
+import importlib.machinery
+import importlib.util
+import ipaddress
 import json
 import logging
+import socket
+import sys
 import traceback
+import types
 
-import httpcore
 import httpx
 import pytest
 
@@ -41,31 +47,91 @@ BODY = json.dumps({
     "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
 
 
-class Wire(httpcore.AsyncNetworkBackend, httpcore.AsyncNetworkStream):
-    """The network under ``httpcore``: it keeps what was written, and answers with a status or an error."""
+#: The connection pools that a client may stand on → the client over each one. Both are loggers' names.
+STACKS = {"httpcore": "httpx", "httpcore2": "httpx2"}
 
-    def __init__(self, answer: "int | Exception") -> None:
-        self.answer, self.sent, self.hosts = answer, b"", []
+
+class Wire:
+    """The network under the clients: it keeps what was written, and answers with a status or an error.
+
+    An error is the NAME of a class: each stack translates only its own classes.
+    """
+
+    def __init__(self, answer: "int | str") -> None:
+        self.answer, self.sent, self.hosts, self.stacks = answer, b"", [], set()
+
+    def under(self, stack: str) -> "_Socket":
+        return _Socket(self, stack)
+
+
+class _Socket:
+    """The backend and the stream of one stack, over the one ``Wire``."""
+
+    def __init__(self, wire: Wire, stack: str) -> None:
+        self.wire, self.stack = wire, stack
+
+    def _error(self) -> Exception:
+        return getattr(importlib.import_module(self.stack), self.wire.answer)("invented")
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
-        self.hosts.append((host, port))
-        if isinstance(self.answer, httpcore.ConnectError):
-            raise self.answer
+        self.wire.hosts.append((host, port))
+        self.wire.stacks.add(self.stack)
+        if self.wire.answer == "ConnectError":
+            raise self._error()
         return self
 
     async def write(self, buffer, timeout=None):
-        self.sent += buffer
+        self.wire.sent += buffer
 
     async def read(self, max_bytes, timeout=None):
-        if isinstance(self.answer, Exception):
-            raise self.answer
+        if isinstance(self.wire.answer, str):
+            raise self._error()
         return b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s" % (
-            self.answer, len(BODY), BODY)
+            self.wire.answer, len(BODY), BODY)
 
     async def aclose(self): ...
 
     def get_extra_info(self, info):
         return None
+
+
+def _leaves_the_machine(host) -> bool:
+    if host in (None, "", "localhost"):
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:                                     # a name
+        return True
+
+
+@pytest.fixture(autouse=True)
+def refused(monkeypatch):
+    """No test here reaches a network, whatever client it runs: a fake that is not in place is a failure.
+
+    The list is what was refused. It is read at the end because a client may swallow the refusal.
+    """
+    seen: "list[tuple]" = []
+
+    def _guard(real, address_of):
+        def _call(*args, **kwargs):
+            host, port = address_of(*args, **kwargs)
+            host = host.decode() if isinstance(host, bytes) else host       # as the event loop gives it
+            if _leaves_the_machine(host):
+                seen.append((host, port))
+                raise AssertionError(f"a real connection was attempted: {host}:{port}")
+            return real(*args, **kwargs)
+        return _call
+
+    def _of_a_socket(sock, address):
+        return address[:2] if sock.family in (socket.AF_INET, socket.AF_INET6) else (None, None)
+
+    for name in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, name, _guard(getattr(socket.socket, name), _of_a_socket))
+    # The lookup of a name comes before the connection, and is a request of its own.
+    monkeypatch.setattr(socket, "getaddrinfo", _guard(
+        socket.getaddrinfo, lambda host, port, *args, **kwargs: (host, port)))
+    yield seen
+    assert seen == [], "a real connection was attempted"
 
 
 @pytest.fixture
@@ -76,14 +142,17 @@ def wire(monkeypatch, caplog):
 
     def _install(answer) -> Wire:
         made = Wire(answer)
-        monkeypatch.setattr(httpcore, "AsyncConnectionPool",
-                            functools.partial(_POOL, network_backend=made))
+        for stack in STACKS:
+            if importlib.util.find_spec(stack) is None:
+                continue
+            pool = getattr(importlib.import_module(stack), "AsyncConnectionPool", None)
+            if pool is None:
+                pytest.fail(f"{stack} has no AsyncConnectionPool: the fake network cannot be installed")
+            monkeypatch.setattr(f"{stack}.AsyncConnectionPool",
+                                functools.partial(pool, network_backend=made.under(stack)))
         return made
     caplog.set_level(logging.DEBUG)              # the root logger: everybody's lines
     return _install
-
-
-_POOL = httpcore.AsyncConnectionPool
 
 
 def _basic(user: str, password: str) -> str:
@@ -107,7 +176,7 @@ def _texts(failure: BaseException) -> str:
 
 @pytest.mark.parametrize("name", CLIENTS)
 @pytest.mark.parametrize("answer", [
-    200, 400, 401, 404, 429, 500, httpcore.ReadTimeout("slow"), httpcore.ConnectError("refused"),
+    200, 400, 401, 404, 429, 500, "ReadTimeout", "ConnectError",
 ], ids=["200", "400", "401", "404", "429", "500", "timeout", "connect-error"])
 async def test_the_password_is_sent_and_never_written(name, answer, wire, caplog):
     make, call, path = CLIENTS[name]
@@ -128,13 +197,14 @@ async def test_the_password_is_sent_and_never_written(name, answer, wire, caplog
     # The absence is over a call that ran: the address was dialled and, when it answered, was told.
     assert set(network.hosts) == {("example.com", 8080)}
     spoke = {record.name.split(".")[0] for record in caplog.records}
-    if not isinstance(answer, httpcore.ConnectError):
+    if answer != "ConnectError":
         head = network.sent.decode()
         assert head.startswith(f"POST /v1{path} HTTP/1.1\r\n")
         assert {line.split(": ", 1)[1] for line in head.split("\r\n")
                 if line.lower().startswith("authorization:")} == {f"Basic {token}"}
     if isinstance(answer, int):
-        assert {"httpx", "httpcore"} | ({"openai"} if name.startswith("openai") else set()) <= spoke
+        stack, = network.stacks
+        assert {STACKS[stack], stack} | ({"openai"} if name.startswith("openai") else set()) <= spoke
 
 
 @pytest.mark.parametrize("name", CLIENTS)
@@ -175,8 +245,9 @@ async def test_an_address_without_them_is_called_as_it_was_given(name, wire):
     await call(make("http://example.com:8080/a%40b"))
     head = network.sent.decode().split("\r\n\r\n")[0]
     assert head.startswith(f"POST /a%40b{path} HTTP/1.1\r\n")
-    told = [line for line in head.split("\r\n") if line.lower().startswith("authorization:")]
-    assert told == (["Authorization: Bearer k"] if name.startswith("openai") else [])
+    told = [line.split(": ", 1)[1] for line in head.split("\r\n")
+            if line.lower().startswith("authorization:")]
+    assert told == (["Bearer k"] if name.startswith("openai") else [])
 
 
 @pytest.mark.parametrize("name", CLIENTS)
@@ -253,3 +324,46 @@ def test_the_check_sees_a_planted_password(caplog):
         except ValueError:
             log.debug("failed", exc_info=True)
     assert [PASSWORD in w for w in _written(caplog.records)] == [True] * 3
+
+
+@pytest.mark.parametrize("dial", [
+    lambda: socket.create_connection(("192.0.2.1", 80), timeout=1),
+    lambda: socket.socket().connect(("192.0.2.1", 80)),
+    lambda: socket.socket().connect_ex(("192.0.2.1", 80)),
+    lambda: socket.getaddrinfo("192.0.2.1", 80),
+], ids=["create_connection", "connect", "connect_ex", "getaddrinfo"])
+def test_a_real_connection_is_refused_before_it_leaves(dial, refused):
+    with pytest.raises(AssertionError, match=r"^a real connection was attempted: 192\.0\.2\.1:80$"):
+        dial()
+    assert refused == [("192.0.2.1", 80)]
+    refused.clear()                                        # it was the point: not a failure of this test
+
+
+def test_a_connection_inside_the_machine_is_not_refused():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        socket.create_connection(server.getsockname(), timeout=5).close()
+    assert socket.getaddrinfo(b"127.0.0.1", 80)
+
+
+def _stand_in(monkeypatch, **attributes):
+    """A module in the place of ``httpcore2``, installed here or not."""
+    module = types.ModuleType("httpcore2")
+    module.__spec__ = importlib.machinery.ModuleSpec("httpcore2", None)
+    vars(module).update(attributes)
+    monkeypatch.setitem(sys.modules, "httpcore2", module)
+    return module
+
+
+async def test_the_fake_network_is_put_under_the_second_stack_too(wire, monkeypatch):
+    refusal = type("ConnectError", (Exception,), {})
+    module = _stand_in(monkeypatch, AsyncConnectionPool=lambda **given: given, ConnectError=refusal)
+    network = wire("ConnectError")
+    with pytest.raises(refusal):
+        await module.AsyncConnectionPool()["network_backend"].connect_tcp("example.com", 8080)
+    assert (network.hosts, network.stacks) == ([("example.com", 8080)], {"httpcore2"})
+
+
+def test_a_stack_that_cannot_take_the_fake_network_fails_the_test(wire, monkeypatch):
+    _stand_in(monkeypatch)
+    with pytest.raises(pytest.fail.Exception, match="httpcore2 has no AsyncConnectionPool"):
+        wire(200)
