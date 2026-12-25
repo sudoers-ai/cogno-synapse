@@ -143,6 +143,21 @@ only the second clears on its own. The whole chain is read (`ExceptionGroup` mem
 contexts), and what comes back is from a closed alphabet, never the provider's text, so it can go
 on a log line or a status page.
 
+`CreditLatch` keeps the answer for the status page, which is read between two calls:
+
+```python
+from cogno_synapse import CREDIT_OK, CreditLatch
+
+credit = CreditLatch()                                # one per process; window_s=900 by default
+credit.note(evidence)                                 # beside the alert above
+
+degraded = credit.status() != CREDIT_OK               # "no_credits" or "ok"
+credit.evidence()                                     # "insufficient_quota", or "" when it is ok
+```
+
+It expires: nothing here hears that credit was added, and an outage that goes on re-arms it on every
+call that fails.
+
 `unavailable_class(exc)` answers the other one that waiting does not fix: the provider **no longer
 serves this model**. It returns the class name (`"NotFoundError"`) when an exception of the chain
 is a provider's own and its class says "not found" or "deprecated", and `""` otherwise. A bare 404

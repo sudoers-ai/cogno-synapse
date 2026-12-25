@@ -18,11 +18,15 @@ sub-exception)``, a line that is true and says nothing.
 organisation: what is returned is a marker from a closed list, or the name of a class. Both are
 safe on a log line and on a status page. Nothing
 here logs, and nothing here decides what to do about it.
+
+:class:`CreditLatch` is what a status page asks between two calls: has a provider refused for money
+in the last while? The calls that fail and the page that is read are not the same moment.
 """
 
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Optional
 
 # The providers' own machine-readable billing fields, lowercased. NOT English prose from the
@@ -143,4 +147,53 @@ def unavailable_class(exc: Any) -> str:
     return ""
 
 
-__all__ = ["PROVIDER_MODULES", "no_credit_refusal", "unavailable_class"]
+# ── the latch ────────────────────────────────────────────────────────────────────────
+
+#: What :meth:`CreditLatch.status` answers: these two, and nothing else.
+CREDIT_OK = "ok"
+NO_CREDITS = "no_credits"
+
+#: How long one refusal holds, by default. It has to outlast the gap between two calls of a quiet
+#: deployment, and to end soon enough that an account with credit again reads well without a restart.
+CREDIT_DEGRADED_SECONDS = 900.0
+
+
+class CreditLatch:
+    """The last refusal for money, held for ``window_s`` seconds. One per process: the process that
+    makes the calls is the one that can answer.
+
+    It EXPIRES, because nothing here hears that credit was added: a mark with no end would be a
+    status page nobody reads. An outage that goes on re-arms it on every call that fails.
+
+    ``now`` is a reading of ``time.monotonic()``, or of any clock already past zero; leave it out and
+    the latch reads that clock itself."""
+
+    def __init__(self, *, window_s: float = CREDIT_DEGRADED_SECONDS) -> None:
+        self._window = window_s
+        self._at = 0.0          # 0.0 = never armed
+        self._marker = ""
+
+    def note(self, marker: str, *, now: "Optional[float]" = None) -> None:
+        """A provider refused for money just now. ``marker`` is what :func:`no_credit_refusal`
+        returned, never the provider's text: :meth:`evidence` gives it back as it is."""
+        self._at = time.monotonic() if now is None else now
+        self._marker = marker or NO_CREDITS
+
+    def status(self, *, now: "Optional[float]" = None) -> str:
+        """:data:`NO_CREDITS` inside the window of the last refusal, :data:`CREDIT_OK` otherwise."""
+        if not self._at:
+            return CREDIT_OK
+        current = time.monotonic() if now is None else now
+        return NO_CREDITS if (current - self._at) < self._window else CREDIT_OK
+
+    def evidence(self, *, now: "Optional[float]" = None) -> str:
+        """The marker behind a :data:`NO_CREDITS`, ``""`` when the status is :data:`CREDIT_OK`."""
+        return self._marker if self.status(now=now) == NO_CREDITS else ""
+
+    def reset(self) -> None:
+        """Forget the refusal: an operator who has just added credit, or a test."""
+        self._at, self._marker = 0.0, ""
+
+
+__all__ = ["CREDIT_DEGRADED_SECONDS", "CREDIT_OK", "NO_CREDITS", "PROVIDER_MODULES", "CreditLatch",
+           "no_credit_refusal", "unavailable_class"]

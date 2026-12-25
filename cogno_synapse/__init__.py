@@ -52,7 +52,10 @@ from cogno_synapse.api_keys import (
     ApiKeyRecord, ApiKeyStore, ApiKeyValidator, InMemoryApiKeyStore, key_validator, mask_key,
 )
 from cogno_synapse.model_listing import Listing, LiveModels, fetch_models
-from cogno_synapse.outages import no_credit_refusal, unavailable_class
+from cogno_synapse.outages import (
+    CREDIT_DEGRADED_SECONDS, CREDIT_OK, NO_CREDITS, CreditLatch, no_credit_refusal,
+    unavailable_class,
+)
 from cogno_synapse.errors import SynapseError, MissingAPIKeyError, InvalidAPIKeyError, EmbeddingResponseError
 
 __all__ = [
@@ -107,6 +110,10 @@ __all__ = [
     "LiveModels",
     "Listing",
     "no_credit_refusal",
+    "CreditLatch",
+    "CREDIT_OK",
+    "NO_CREDITS",
+    "CREDIT_DEGRADED_SECONDS",
     "unavailable_class",
     "SynapseError",
     "MissingAPIKeyError",

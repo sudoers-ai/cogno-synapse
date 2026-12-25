@@ -5,6 +5,8 @@
 - **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
   and `unavailable_class` names a provider's "this model is gone", both by walking the exception
   chain against a fixed vocabulary. An exception whose text cannot be read yields `""`.
+  `CreditLatch` holds the last refusal for money for a window (900 s by default), for the status
+  page that is read between two calls: `ok` or `no_credits`, and the marker behind it.
 - **`cogno_synapse.model_listing`**: `LiveModels` asks a provider which models it still serves,
   caches the answer and fails open. A 200 that carries no usable model id is `UNAVAILABLE`, is
   logged with a fixed-vocabulary line and is never cached.

@@ -172,8 +172,11 @@ corruption into a store.
 **Out of credit is not a rate limit.** Both arrive as a 429, and only the second clears on its
 own. `no_credit_refusal(exc)` reads the whole chain of what you caught and returns the evidence
 (`"insufficient_quota"`, `"http_402"`, …) or `""`. Ask it BEFORE you decide to fall back: a turn
-that a fallback chain saved still says that an account ran dry. How long a refusal stays on a
-health page, and who is told, are the host's.
+that a fallback chain saved still says that an account ran dry. For a health page, hold one
+`CreditLatch(window_s=…)` per process: `note(evidence)` where the exception is caught,
+`status()` and `evidence()` where the page is served. It lives in the process, so a deployment
+that serves the page from another one passes the fact along itself. The log line and who is told
+are the host's.
 
 **A model that is gone fails every call that names it.** `unavailable_class(exc)` returns the
 class name of a provider's "not found / deprecated" error in the chain, or `""`. It does not say
