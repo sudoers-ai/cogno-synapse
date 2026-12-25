@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — outages and the model listing
+## Unreleased — outages, the model listing and a tenant's keys
 
 - **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
   and `unavailable_class` names a provider's "this model is gone", both by walking the exception
@@ -8,6 +8,10 @@
 - **`cogno_synapse.model_listing`**: `LiveModels` asks a provider which models it still serves,
   caches the answer and fails open. A 200 that carries no usable model id is `UNAVAILABLE`, is
   logged with a fixed-vocabulary line and is never cached.
+- **`cogno_synapse.api_keys`**: the store of the keys a deployment's tenants bring. `ApiKeyStore` is
+  the port, `ApiKeyRecord` what may be shown of a key, `InMemoryApiKeyStore` the reference for
+  development and tests, `mask_key` the display hint. `key_validator` is one
+  `(provider, api_key) -> bool` over `probe_api_key` and the probes a caller has of its own.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 

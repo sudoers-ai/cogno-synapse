@@ -80,6 +80,28 @@ about the key, and a wrongly-invalidated key locks a paying user out of their ow
 *blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
 
+### The keys a tenant brings
+
+`cogno_synapse.api_keys` is what a BYOK deployment keeps once a key is known to work: one key per
+(tenant, provider), behind the `ApiKeyStore` port.
+
+```python
+from cogno_synapse import InMemoryApiKeyStore, key_validator
+
+validate = key_validator({"mysearch": probe_my_search_key})     # your own probes, by provider name
+store = InMemoryApiKeyStore()                                   # development and tests
+
+record = await store.upsert("acme", "openai", key, is_valid=await validate("openai", key))
+record.key_hint                                                 # "abc…wxyz": what a screen may show
+await store.get_key("acme", "openai")                           # the value, for the call that spends it
+```
+
+`list_keys` returns `ApiKeyRecord`s (the hint, the verdict, the dates) and never a value; `get_key`
+is the one read that does. `key_validator` sends the providers you name to a probe of yours,
+`(api_key) -> bool`, and every other one to `probe_api_key`. The in-memory store holds the values in
+plain text and forgets them with the process: a deployment writes its own adapter and encrypts the
+value column. Which providers are offered, and who may set a key, are the caller's.
+
 ## Does this model still exist?
 
 Providers deactivate models, and a configuration that names one keeps reading as valid until its
@@ -177,7 +199,7 @@ else:
 
 ## Scope
 
-This library is **transport only** — it produces raw token counts but does not price them (the host does), and it carries no business model-ladder/`_FALLBACK_MATRIX` (also host). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
+This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's). It produces raw token counts but does not price them (the host does), and it carries no business model-ladder/`_FALLBACK_MATRIX` (also host). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
 
 ## The Cogno ecosystem
 

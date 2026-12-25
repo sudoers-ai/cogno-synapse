@@ -17,7 +17,8 @@ is the human-facing companion to `examples/host_min.py`.
 | Backend protocols + concrete backends + factory + fallback | **synapse** |
 | Resilience (circuit breaker / retry / metrics) | **cogno-homeo** (via `FallbackBackend`) |
 | Which model per role/tenant, model ladders (`_FALLBACK_MATRIX`) | **host** |
-| API keys + rotation (no tenant-key contextvar here) | **host** |
+| The shape of a BYOK key store (`ApiKeyStore`, its record, the mask), the validator over the probes | **synapse** |
+| Where a tenant's key is stored, its encryption and rotation, which providers are offered, who may set one (no tenant-key contextvar here) | **host** |
 | Token **counting** (raw `tokens_in/out`) | synapse (returned per call) |
 | Token **pricing / billing** | **host** |
 
@@ -74,6 +75,15 @@ Install only the SDKs you use:
 ```bash
 pip install "cogno-synapse[openai]"     # or [anthropic|groq|gemini|bedrock|llm]
 ```
+
+### A tenant's own key (BYOK)
+
+Implement `ApiKeyStore` over your database: `list_keys`, `upsert`, `delete` and `get_key`, one key per
+(tenant, provider). Encrypt the value column, store `mask_key(api_key)` as the hint, and keep `id` and
+`created_at` on a replacement; `InMemoryApiKeyStore` is the reference. When a key is saved, ask
+`key_validator(...)` whether it is live and store the verdict. When a call is built, pass the value to
+`create_backend(spec, api_key=await store.get_key(tenant_id, provider))`. A listing, a log line and an
+audit entry take the record, never the value.
 
 ## 3. Embedder
 
