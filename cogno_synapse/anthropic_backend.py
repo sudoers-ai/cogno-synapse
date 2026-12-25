@@ -20,7 +20,7 @@ from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.timeouts import SDK_MAX_RETRIES, cloud_timeout
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
-from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
 
 logger = logging.getLogger("cogno_synapse.anthropic")
 
@@ -98,8 +98,8 @@ class AnthropicBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"ANTHROPIC_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"ANTHROPIC_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             warn_if_retryable(logger, "anthropic", self.model, exc)
             raise
 
@@ -147,8 +147,8 @@ class AnthropicBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"ANTHROPIC_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"ANTHROPIC_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             raise
 
     @staticmethod

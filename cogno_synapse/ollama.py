@@ -13,7 +13,7 @@ from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.schema import (SCHEMA_REFUSED, SchemaRefusals, dialect_for, is_invalid_request,
                                   schema_digest, to_dialect)
 from cogno_synapse._math import cosine_similarity
-from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._obs import log_done, log_request, warn_if_retryable, where
 
 logger = logging.getLogger("cogno_synapse.ollama")
 
@@ -44,6 +44,21 @@ def default_timeout() -> int:
         logger.warning("stage=synapse event=bad_timeout_env var=%s value=%r", _TIMEOUT_ENV, raw)
         return _DEFAULT_TIMEOUT
     return value if value > 0 else _DEFAULT_TIMEOUT
+
+
+def _request(base_url: str, path: str) -> "tuple[str, dict[str, Any]]":
+    """``(url, arguments)`` of a request to ``path``. ``base_url`` may carry a user and a password: they
+    go in the arguments, as the basic authentication they stand for, and httpx sends the header it
+    would have made of them. In the URL they would be written down: httpx logs the URL of each request
+    at INFO, and quotes it in the ``HTTPStatusError`` this backend lets through."""
+    try:
+        url = httpx.URL(base_url)
+    except httpx.InvalidURL:                   # its text quotes the part it could not read
+        raise httpx.InvalidURL("base_url does not read as a URL") from None
+    if not (url.username or url.password):
+        return f"{base_url}{path}", {}
+    bare = str(url.copy_with(userinfo=b"")).rstrip("/")
+    return f"{bare}{path}", {"auth": httpx.BasicAuth(url.username, url.password)}
 
 
 class OllamaBackend(LLMBackend):
@@ -77,7 +92,6 @@ class OllamaBackend(LLMBackend):
         # cognitive stages want direct JSON, not chain-of-thought, so think=False
         # is the right default; it is a harmless no-op on non-reasoning models.
         self.think = think
-        self._endpoint = f"{self.base_url}/api/generate"
         # ONE httpx client per instance (and per event loop), reused by every call: a client
         # per call paid a new TCP handshake each time (``cogno_synapse._client_cache``). The
         # default timeout is this instance's; a call that needs a different one (``is_available``,
@@ -133,7 +147,7 @@ class OllamaBackend(LLMBackend):
             converted = to_dialect(schema, dialect)
         except ValueError as exc:
             logger.warning("event=schema_unconvertible provider=ollama model=%s dialect=%s reason=%s",
-                           self.model, dialect, exc)
+                           self.model, dialect, type(exc).__name__)
             return await self._without_the_schema(system, prompt)
         sha = schema_digest(converted)
         if self._schema_refusals.refused(self.model, sha):
@@ -183,7 +197,8 @@ class OllamaBackend(LLMBackend):
 
         log_request(logger, "ollama", self.model, system, prompt)
         t0 = time.perf_counter()
-        response = await self._client().post(self._endpoint, json=payload)
+        url, auth = _request(self.base_url, "/api/generate")
+        response = await self._client().post(url, json=payload, **auth)
 
         try:
             response.raise_for_status()
@@ -212,7 +227,8 @@ class OllamaBackend(LLMBackend):
             # The reused client, but with this probe's own 3 s timeout per request (the pool
             # default is the instance timeout). Behaviour is identical to the old per-call
             # ``httpx.AsyncClient(timeout=3)``.
-            await self._client().get(f"{self.base_url}/api/tags", timeout=3)
+            url, auth = _request(self.base_url, "/api/tags")
+            await self._client().get(url, timeout=3, **auth)
             return True
         except Exception:
             return False
@@ -302,8 +318,8 @@ class OllamaEmbedder(Embedder):
             return [], 0
 
         if not self._legacy_only:
-            resp = await self._client().post(f"{self.base_url}/api/embed",
-                                             json={"model": self.model, "input": text})
+            url, auth = _request(self.base_url, "/api/embed")
+            resp = await self._client().post(url, json={"model": self.model, "input": text}, **auth)
             # 404/405 = this server does not have the endpoint. Anything else is a real error
             # (a bad model name, an overloaded box) and must propagate, exactly as before —
             # falling back on those would hide a broken deployment behind a silent 0.
@@ -322,10 +338,10 @@ class OllamaEmbedder(Embedder):
                 "stage=synapse event=embed_endpoint_missing base_url=%s — this Ollama has no "
                 "/api/embed (it arrived in 0.2); falling back to the legacy /api/embeddings, "
                 "which reports NO token count, so embedding usage will meter as 0 for this "
-                "deployment. Upgrade Ollama to bill embeddings.", self.base_url)
+                "deployment. Upgrade Ollama to bill embeddings.", where(self.base_url))
 
-        resp = await self._client().post(f"{self.base_url}/api/embeddings",
-                                         json={"model": self.model, "prompt": text})
+        url, auth = _request(self.base_url, "/api/embeddings")
+        resp = await self._client().post(url, json={"model": self.model, "prompt": text}, **auth)
         resp.raise_for_status()
         data = resp.json()
         # SINGULAR here — the legacy shape. And no count: measured against a live Ollama

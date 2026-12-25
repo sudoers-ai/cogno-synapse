@@ -18,7 +18,7 @@ import logging
 from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
-from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
 
 logger = logging.getLogger("cogno_synapse.gemini")
 
@@ -104,8 +104,8 @@ class GeminiBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"GEMINI_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"GEMINI_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             warn_if_retryable(logger, "gemini", self.model, exc)
             raise
 
@@ -176,8 +176,8 @@ class GeminiBackend:
         except Exception as exc:
             if _is_auth_error(exc):
                 raise InvalidAPIKeyError(
-                    f"GEMINI_API_KEY invalid/rejected (model={self.model}): {exc}"
-                ) from exc
+                    f"GEMINI_API_KEY invalid/rejected (model={self.model}): {error_label(exc)}"
+                ) from None
             raise
 
     @staticmethod

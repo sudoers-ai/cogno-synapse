@@ -77,6 +77,14 @@ Install only the SDKs you use:
 pip install "cogno-synapse[openai]"     # or [anthropic|groq|gemini|bedrock|llm]
 ```
 
+**An address with a password.** An Ollama behind basic authentication takes
+`base_url="http://user:password@host:11434"`. `OllamaBackend` and `OllamaEmbedder`
+send the two as the `Authorization` header and call the address without them, so no
+log line and no error text has them; the one line that names the address
+(`event=embed_endpoint_missing`) has its scheme, host and port. The attribute
+`base_url` keeps what you passed: do not log it. The cloud SDKs build their own
+requests, so put no password in the `base_url` of an OpenAI-compatible backend.
+
 ### A tenant's own key (BYOK)
 
 Implement `ApiKeyStore` over your database: `list_keys`, `upsert`, `delete` and `get_key`, one key per
@@ -162,6 +170,13 @@ Backends **raise** on transport/auth failure rather than returning `("", 0, 0)`:
 `InvalidAPIKeyError` (401/403) and `MissingAPIKeyError` are `SynapseError`
 subclasses. Auth errors are config problems retry/fallback can't fix, so they're
 typed apart from transient failures — surface them distinctly.
+
+The message of an `InvalidAPIKeyError` names the provider's exception by its class and
+its status (`AuthenticationError status=401`), never by its text, and a traceback of it
+does not print the provider's either: that text can quote the key. The provider's
+exception itself is still there for code, at `__context__`. An error this library does
+not translate (a timeout, a 429, a 5xx) propagates as the SDK raised it, with the SDK's
+text in it: log its class, not `str(exc)`.
 
 `MissingAPIKeyError` comes from the two factories; a backend constructed directly
 without its key only logs a WARNING. The third subclass, `EmbeddingResponseError`,

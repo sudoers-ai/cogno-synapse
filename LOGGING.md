@@ -43,14 +43,14 @@ backend that calls them.
 |---|---|---|---|---|
 | DEBUG | `generate` | each backend | `provider model system_len prompt_len prompt` | the full **prompt** (not the system text); built only when DEBUG is on |
 | INFO | `generate_done` | each backend | `provider model latency_ms tokens_in tokens_out` | the text path (`generate`) only; `chat_with_tools` emits no such line |
-| WARNING | `generate_retryable` | each backend | `provider model status error` | a 429, 500, 502, 503 or 504 just before it propagates (a `FallbackBackend` may then fail over); `error` is the exception's own text |
+| WARNING | `generate_retryable` | each backend | `provider model status error` | a 429, 500, 502, 503 or 504 just before it propagates (a `FallbackBackend` may then fail over); `error` is the exception's class name, never its text |
 | WARNING | `truncated_response` | `cogno_synapse.openai` | `provider model finish_reason` | `finish_reason` was `length` or `content_filter`; the text still travels on |
 | WARNING | `reasoning_tools_conflict` | `cogno_synapse.openai` | `model` (prefixed `stage=LLM`) | the provider refused tools with reasoning on; the call is repeated with `reasoning_effort="none"` |
 | WARNING | `model_refusal` | `cogno_synapse.openai` | `provider model` | on a structured call, the model declined; never the refusal's text |
 | WARNING | `schema_refused` | `cogno_synapse.openai`, `cogno_synapse.ollama` | `provider model dialect schema_sha` | a 400 on a schema; the call is repeated without it. Never the schema, never the provider's error text |
-| WARNING | `schema_unconvertible` | `cogno_synapse.openai`, `cogno_synapse.ollama` | `provider model dialect reason` | the schema cannot be said in the dialect; `reason` names the keyword and its path, never a value |
+| WARNING | `schema_unconvertible` | `cogno_synapse.openai`, `cogno_synapse.ollama` | `provider model dialect reason` | the schema cannot be said in the dialect; `reason` is the exception's class name. `to_dialect(schema, dialect)` raises the same error with the keyword and its path |
 | WARNING | `bad_timeout_env` | `cogno_synapse.ollama` | `var value` (prefixed `stage=synapse`) | `$COGNO_OLLAMA_TIMEOUT` is not an integer; 120 s is used |
-| WARNING | `embed_endpoint_missing` | `cogno_synapse.ollama` | `base_url` (prefixed `stage=synapse`) | this Ollama has no `/api/embed`; the legacy endpoint is used and embedding tokens meter as 0. Once per instance |
+| WARNING | `embed_endpoint_missing` | `cogno_synapse.ollama` | `base_url` (prefixed `stage=synapse`): its scheme, host and port only, `unreadable` when it is not a plain HTTP address | this Ollama has no `/api/embed`; the legacy endpoint is used and embedding tokens meter as 0. Once per instance |
 | WARNING | `byok_probe_error` | `cogno_synapse.key_probe` | `provider error` | the probe could not reach the provider; the key reads valid. `error` is the exception's class name, never its text: an HTTP client can quote the header that carries the key |
 | WARNING | `byok_probe_inconclusive` | `cogno_synapse.key_probe` | `provider status` | any status ≥ 400 other than 401/403; the key reads valid |
 | WARNING | `model_listing_unavailable` | `cogno_synapse.model_listing` | `provider status` or `provider error` | the listing answered another status than 200, answered 200 with no model id in it (`status=empty`), or the request failed; no model is refused and nothing is cached. `error` is the exception's class name, never its text |
@@ -60,12 +60,20 @@ backend that calls them.
 ## What a line can carry that this library did not write
 
 - `generate` (DEBUG) carries the prompt, which is the caller's and may be the contact's.
-- `generate_retryable` prints the exception with `%s`. That text comes from the SDK or the
-  provider, not from this library, so what it contains is theirs.
 - `bad_timeout_env` prints the variable's value (`%r`), which is the operator's own setting.
 - The HTTP client has loggers of its own: `httpx` writes the URL of each request at INFO, and
   `httpcore` the steps of it at DEBUG, with the header it refused when there is one. `probe_api_key`
   sends the key in a header and never in the URL, and makes no request with a key that a header
   cannot carry, so none of those lines has the key (`tests/unit/test_key_probe.py`).
+- A `base_url` can carry `user:password@`. The Ollama backend and embedder take them out of the URL
+  and send them as the authentication they stand for, so no line has them, `httpx`'s included. The
+  cloud SDKs build their own requests: a password in the `base_url` of an OpenAI-compatible backend is
+  in the URL that `httpx` writes at INFO. Pass that provider's key as `api_key` instead.
 
 Everything else is a closed name, a count, a status, a model id or a digest.
+
+An exception this library caught is named by its class and its status, in a log line and in the
+message of the error it raises instead (`InvalidAPIKeyError`). Its text is the provider's, and it can
+quote the key it refused. No such error is raised `from` the provider's exception either: a
+traceback would print it. `tests/unit/test_no_foreign_text_in_logs.py` reads every log call and every
+`raise` of the package from its source and refuses one that carries it.

@@ -32,6 +32,7 @@ import logging
 import os
 
 from cogno_synapse._math import cosine_similarity
+from cogno_synapse._obs import error_label
 from cogno_synapse.errors import EmbeddingResponseError, InvalidAPIKeyError
 
 logger = logging.getLogger("cogno_synapse.openai_embedder")
@@ -115,7 +116,7 @@ class OpenAIEmbedder:
             resp = await self._get_client().embeddings.create(**params)
         except Exception as exc:  # noqa: BLE001 — classify, then propagate
             if _is_auth_error(exc):
-                raise InvalidAPIKeyError(f"OpenAI rejected the API key: {exc}") from exc
+                raise InvalidAPIKeyError(f"OpenAI rejected the API key: {error_label(exc)}") from None
             raise
 
         # Map by the response's own ``index`` rather than by arrival order. The API documents
