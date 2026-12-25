@@ -157,6 +157,12 @@ is raised by `OpenAIEmbedder` when the provider answered but the response cannot
 be mapped back to the inputs — returning empty vectors instead would write silent
 corruption into a store.
 
+**Out of credit is not a rate limit.** Both arrive as a 429, and only the second clears on its
+own. `no_credit_refusal(exc)` reads the whole chain of what you caught and returns the evidence
+(`"insufficient_quota"`, `"http_402"`, …) or `""`. Ask it BEFORE you decide to fall back: a turn
+that a fallback chain saved still says that an account ran dry. How long a refusal stays on a
+health page, and who is told, are the host's.
+
 ## 6. Tokens
 
 `generate` returns `(text, tokens_in, tokens_out)` and `EmbeddingUsage` tracks

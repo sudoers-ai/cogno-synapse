@@ -80,6 +80,27 @@ about the key, and a wrongly-invalidated key locks a paying user out of their ow
 *blank* key is never trusted. `API_KEY_PROBES` is exported so the caller can pin its own
 provider list against it; which providers you offer is yours to decide, not this library's.
 
+## Which outage is this exception?
+
+`no_credit_refusal(exc)` says whether a provider refused a call **for money**, and answers with the
+evidence: a billing marker such as `insufficient_quota`, or `http_402`; `""` for everything else.
+
+```python
+from cogno_synapse import no_credit_refusal
+
+try:
+    text, tin, tout = await chain.generate(system, prompt)
+except Exception as exc:
+    if evidence := no_credit_refusal(exc):
+        alert(evidence)          # add credit, or route elsewhere: this one does not clear itself
+    raise
+```
+
+Out of credit and rate limited arrive on the same 429, so a status alone cannot tell them apart;
+only the second clears on its own. The whole chain is read (`ExceptionGroup` members, causes,
+contexts), and what comes back is from a closed alphabet, never the provider's text, so it can go
+on a log line or a status page.
+
 ## Resilient fallback — over `cogno-homeo`
 
 `FallbackBackend` tries an ordered chain, first success wins, last error propagates. The loop runs on [`cogno-homeo`](https://github.com/sudoers-ai/cogno-homeo)'s `resilient_call`, so you can opt into a circuit breaker, retry/backoff, and a metrics seam — with none supplied it behaves like the historical "try each once" chain:
