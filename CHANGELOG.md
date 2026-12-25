@@ -52,6 +52,9 @@
   `/`, `?` or `#` ended the host there: the rest of it was the path of every request, in the log and in
   the errors. Percent-encode it (`/` is `%2F`). An `@` in the path or in the query of an address is
   refused too: write it `%40`.
+- **A `base_url` with a user or a password and no host is refused at construction too**, with an
+  `httpx.InvalidURL` that does not quote it. `http://user:password@//v1` lost its `user:password@` and
+  became `http://v1`: the password was sent to a host named `v1`.
 
 ## 0.1.6 — 2026-12-10 — a public accessor over the OpenAI-compatible provider table
 

@@ -17,8 +17,15 @@ import httpx
 _UP_TO_THE_HOST = re.compile(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//[^/?#]*")
 
 
+def _refuse_without_a_host(url: httpx.URL) -> None:
+    """Raise when ``url`` has a user or a password and no host to send them to. Without them, the empty
+    host of ``http://user:password@//v1`` leaves ``http://v1``: the password would go to ``v1``."""
+    if (url.username or url.password) and not url.host:
+        raise httpx.InvalidURL("base_url has a user or a password and no host")
+
+
 def refuse_misplaced_password(base_url: str) -> None:
-    """Raise when an ``@`` of ``base_url`` does not end a user and a password.
+    """Raise when an ``@`` of ``base_url`` does not end a user and a password, or no host follows them.
 
     An unescaped ``/``, ``?`` or ``#`` in the password ends the host there: the start of the password
     reads as a port, and the rest of it is the path of every request, which is logged. An address with
@@ -27,9 +34,11 @@ def refuse_misplaced_password(base_url: str) -> None:
     misplaced = "@" in base_url[host.end() if host else 0:]
     if "@" in base_url and not misplaced:
         try:
-            httpx.URL(base_url)
+            url = httpx.URL(base_url)
         except httpx.InvalidURL:
             misplaced = True
+        else:
+            _refuse_without_a_host(url)
     if misplaced:
         raise httpx.InvalidURL("base_url has an '@' that does not end a user and a password: "
                                "percent-encode them ('/' is %2F, '?' is %3F, '#' is %23, '@' is %40)")
@@ -44,5 +53,6 @@ def without_password(base_url: str) -> "tuple[str, dict[str, str]]":
         raise httpx.InvalidURL("base_url does not read as a URL") from None
     if not (url.username or url.password):
         return base_url, {}
+    _refuse_without_a_host(url)
     told = base64.b64encode(f"{url.username}:{url.password}".encode()).decode()
     return str(url.copy_with(userinfo=b"")), {"Authorization": f"Basic {told}"}

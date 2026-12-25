@@ -154,6 +154,21 @@ async def test_what_is_sent_is_what_httpx_reads_in_the_address(name, userinfo, u
 
 
 @pytest.mark.parametrize("name", CLIENTS)
+@pytest.mark.parametrize("password, token", [
+    ("pässwörd-ñ-90", "dXNlcjpww6Rzc3fDtnJkLcOxLTkw"),           # UTF-8, and not latin-1
+    ("p%C3%A4ssw%C3%B6rd-%C3%B1-90", "dXNlcjpww6Rzc3fDtnJkLcOxLTkw"),
+    ("w7Qz%3E%3E%3E%3F%3F%3F~~~", "dXNlcjp3N1F6Pj4+Pz8/fn5+"),   # "+" and "/", and not "-" and "_"
+], ids=["accented", "accented-and-escaped", "both-signs-of-base64"])
+async def test_the_header_is_the_standard_base64_of_utf_8(name, password, token, wire):
+    """The tokens are written out: one computed here would repeat a mistake of the package."""
+    make, call, _ = CLIENTS[name]
+    network = wire(200)
+    await call(make(f"http://user:{password}@example.com:8080/v1"))
+    assert [line.split(": ", 1)[1] for line in network.sent.decode().split("\r\n")
+            if line.lower().startswith("authorization:")] == [f"Basic {token}"]
+
+
+@pytest.mark.parametrize("name", CLIENTS)
 async def test_an_address_without_them_is_called_as_it_was_given(name, wire):
     make, call, path = CLIENTS[name]
     network = wire(200)
@@ -184,6 +199,28 @@ def test_a_password_that_is_not_where_one_goes_is_refused_at_construction(name, 
         CLIENTS[name][0](address)
     assert "percent-encode" in str(caught.value)
     assert PASSWORD not in _texts(caught.value)
+    assert [w for w in _written(caplog.records) if PASSWORD in w] == [] and network.hosts == []
+
+
+NO_HOST = [f"http://user:{PASSWORD}@//v1", f"http://user:{PASSWORD}@", f"http://user:{PASSWORD}@/v1",
+           f"http://user:{PASSWORD}@:8080//v1", f"http://{PASSWORD}@//v1", f"//:{PASSWORD}@//v1"]
+
+
+@pytest.mark.parametrize("name", CLIENTS)
+@pytest.mark.parametrize("address", NO_HOST)
+async def test_a_password_with_no_host_to_go_to_is_refused(name, address, wire, caplog):
+    """Without the password, "http://…@//v1" would be "http://v1": a host that nobody named."""
+    make, call, _ = CLIENTS[name]
+    network = wire(200)
+    with pytest.raises(httpx.InvalidURL) as caught:
+        make(address)
+    client = make("http://example.com")
+    client.base_url = address                              # … and one that is changed afterwards
+    with pytest.raises(httpx.InvalidURL) as caught_later:
+        await call(client)
+    for refusal in (caught.value, caught_later.value):
+        assert refusal.args == ("base_url has a user or a password and no host",)
+        assert PASSWORD not in _texts(refusal)
     assert [w for w in _written(caplog.records) if PASSWORD in w] == [] and network.hosts == []
 
 
