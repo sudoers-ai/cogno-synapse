@@ -49,10 +49,13 @@ to re-implement both, and every mistake it makes prints GREEN.
 
 from __future__ import annotations
 
+import os
+import re
 import shlex
 import subprocess
 from pathlib import Path, PurePosixPath
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -363,3 +366,40 @@ def test_which_paths_run_only_on_a_conditional_job_is_a_decision_not_a_drift(pyt
         "the pull-request gate is a suite quietly leaving CI; one that moved IN needs "
         f"NIGHTLY_ONLY updated.\n  now: {sorted(conditional)}\n"
         f"  declared: {sorted(NIGHTLY_ONLY)}")
+
+
+# ── the release ───────────────────────────────────────────────────────────────────────
+def _release() -> dict:
+    return yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))["jobs"]
+
+
+def test_nothing_is_published_before_the_suite_ran():
+    """The release runs the command a pull request runs, on the tagged commit, before it builds."""
+    jobs, waits = _release(), {"publish"}
+    for _ in jobs:                                # what `publish` needs, and what that needs
+        needs = [jobs[name].get("needs", []) for name in waits]
+        waits |= {name for need in needs for name in ([need] if isinstance(need, str) else need)}
+    assert {"test", "build"} < waits
+    assert not any(key in part for part in [jobs["test"], *jobs["test"]["steps"], jobs["publish"]]
+                   for key in ("if", "continue-on-error"))
+    ran = [_paths(argv) for step in jobs["test"]["steps"] for cmd in _commands(step.get("run", ""))
+           if (argv := _pytest_argv(cmd)) is not None]
+    assert ran == [["tests"]]
+
+
+@pytest.mark.parametrize("ref, released", [
+    ("refs/tags/v{version}", True),
+    ("refs/tags/v{version}1", False),
+    ("refs/tags/{version}", False),
+    ("refs/tags/v", False),
+    ("refs/heads/v{version}", False),
+    ("refs/heads/main", False),
+])
+def test_only_the_tag_of_this_version_is_released(ref, released):
+    """The step itself runs here, as the workflow has it, on the ref that a run would have."""
+    said = re.search(r'^version = "(.+)"$', (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    assert said
+    (script,) = [step["run"] for step in _release()["test"]["steps"] if "GITHUB_REF" in step.get("run", "")]
+    done = subprocess.run(["bash", "-e", "-c", script], cwd=REPO_ROOT, capture_output=True,
+                          env={"PATH": os.environ["PATH"], "GITHUB_REF": ref.format(version=said[1])})
+    assert (done.returncode == 0) is released
