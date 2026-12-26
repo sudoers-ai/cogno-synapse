@@ -62,6 +62,9 @@ def _names(value: "Collection[str]", what: str) -> "frozenset[str]":
     names = frozenset(value)
     if isinstance(value, str) or not all(isinstance(name, str) for name in names):
         raise TypeError(f"{what} takes a collection of provider names")
+    unknown = sorted(names - cloud_providers())
+    if unknown:
+        raise ValueError(f"{what} takes provider names as cloud_providers() writes them, not {unknown}")
     return names
 
 
@@ -70,9 +73,13 @@ class KeyRules:
     """Under which name a tenant's key is stored, and when the platform may pay instead.
 
     ``offered`` — the providers the store keeps a key for, by name. Required: only the deployment
-    knows it. A provider that is not offered, and whose key is the same as an offered one's (``grok``
-    and ``xai``, ``kimi`` and ``moonshot``), spends the key stored under that other name.
+    knows it. Two names of one provider (``grok`` and ``xai``, ``kimi`` and ``moonshot``) spend one
+    key: it is looked for under the name of the spec, and then under every other offered one.
     ``by_own_name`` — more providers to look for under their own name, although nobody offers them.
+
+    Every name is one of :func:`cloud_providers`, letter by letter. Another one (``OpenAI``, a typing
+    error, the key of a search engine kept in the same console) is a ``ValueError`` here: no spec would
+    ever match it, and the key kept under it would never be found.
 
     The two switches under which the platform pays. Only a literal ``True`` arms them:
 
@@ -121,21 +128,25 @@ def _recorded(provider: str, origin: str, rules: KeyRules) -> Optional[str]:
     return origin if provider in cloud_providers() and provider not in rules.unrecorded else None
 
 
+def _aliases(provider: str) -> "list[str]":
+    """The other names of ``provider``, in alphabetical order. They are read from the factory's own
+    table: the providers whose key is in the same environment variable."""
+    table = openai_compatible_providers()
+    return [name for name in sorted(table)
+            if name != provider and provider in table and table[name][1] == table[provider][1]]
+
+
+def _places(provider: str, rules: KeyRules) -> "list[str]":
+    """Every name a tenant's key for ``provider`` may be stored under: its own, then its aliases."""
+    own = [provider] if provider in rules.offered or provider in rules.by_own_name else []
+    return own + [name for name in _aliases(provider) if name in rules.offered]
+
+
 def key_slot(provider: str, rules: KeyRules) -> Optional[str]:
     """The provider name a tenant's key for ``provider`` is stored under, or ``None``: there is no
-    place for one.
-
-    The alias is read from the factory's own table: the offered provider that reads the same
-    environment variable, the first in alphabetical order should there be two."""
-    if provider not in cloud_providers():
-        return None
-    if provider in rules.offered or provider in rules.by_own_name:
-        return provider
-    table = openai_compatible_providers()
-    if provider not in table:
-        return None
-    return next((name for name in sorted(rules.offered)
-                 if name in table and table[name][1] == table[provider][1]), None)
+    place for one. With two places it is the first :func:`choose_key` asks for: the provider's own
+    name, or the first alias in alphabetical order."""
+    return next(iter(_places(provider, rules)), None)
 
 
 async def _stored(secrets: SecretReader, tenant_id: str, slot: str, rules: KeyRules) -> Any:
@@ -167,8 +178,11 @@ async def choose_key(spec: str, *, secrets: Optional[SecretReader], tenant_id: s
             raise MissingAPIKeyError(
                 f"Model '{spec}' needs a tenant's own key, and there is no key store or no tenant_id.")
         return KeyChoice()
-    slot = key_slot(provider, rules)
-    key = await _stored(secrets, tenant_id, slot, rules) if slot is not None else None
+    key = None
+    for slot in _places(provider, rules):
+        key = await _stored(secrets, tenant_id, slot, rules)
+        if key is not None:
+            break
     if key is not None:
         if provider in _READS_THE_ENVIRONMENT and rules.any_answer_is_a_key is not True:
             raise MissingAPIKeyError(

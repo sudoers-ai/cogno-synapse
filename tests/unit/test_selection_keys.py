@@ -49,6 +49,24 @@ async def test_two_names_of_one_provider_spend_the_same_key(spec):
     assert await choose(spec, secrets=Store(xai="tenant-key")) == KeyChoice("tenant-key", TENANT)
 
 
+@pytest.mark.parametrize("offered,by_own_name", [
+    (("grok", "xai"), ()), (("xai", "grok"), ()), (("openai", "xai"), ("grok",))],
+    ids=["both offered", "in the other order", "one by its own name"])
+@pytest.mark.parametrize("extra", [{}, {"platform_pays_without_key": True}], ids=["strict", "generous"])
+async def test_a_key_stored_under_the_other_offered_name_is_found(offered, by_own_name, extra):
+    rules = KeyRules(offered=offered, by_own_name=by_own_name, **extra)
+    store = Store(xai="tenant-key")
+    assert await choose("grok:some-model", secrets=store, rules=rules) == KeyChoice("tenant-key", TENANT)
+    assert store.asked == [("north", "grok_key"), ("north", "xai_key")], "its own name comes first"
+
+
+async def test_the_keys_own_name_wins_and_the_other_is_not_asked():
+    store = Store(xai="tenant-key", grok="other-key")
+    rules = KeyRules(offered=("grok", "xai"))
+    assert await choose("xai:some-model", secrets=store, rules=rules) == KeyChoice("tenant-key", TENANT)
+    assert store.asked == [("north", "xai_key")]
+
+
 async def test_another_tenants_key_is_not_found():
     with pytest.raises(MissingAPIKeyError):
         await choose(secrets=Store(openai="tenant-key"), tenant_id="south")
@@ -221,11 +239,17 @@ def test_an_alias_works_in_both_directions_and_an_offered_name_comes_first():
     assert key_slot("kimi", KeyRules(offered=("moonshot", "kimi"))) == "kimi"
 
 
-def test_a_name_that_is_not_a_cloud_model_has_no_slot_even_when_it_is_offered():
-    """A console may keep the key of a search engine or of a voice: no model spends it."""
-    rules = KeyRules(offered=("some-search", "openai", "xai"), by_own_name=("some-voice", "groq"))
-    assert [key_slot(p, rules) for p in ("some-search", "some-voice", "groq", "grok")] == [
-        None, None, "groq", "xai"]
+def test_a_provider_looked_for_by_its_own_name_has_a_slot():
+    rules = KeyRules(offered=("openai", "xai"), by_own_name=("groq",))
+    assert [key_slot(p, rules) for p in ("groq", "grok", "gemini")] == ["groq", "xai", None]
+
+
+@pytest.mark.parametrize("field", ["offered", "by_own_name", "unrecorded"])
+@pytest.mark.parametrize("name", ["OpenAI", "openai ", "opnai", "ollama", "some-search", ""], ids=repr)
+def test_a_name_that_is_no_providers_is_refused(field, name):
+    """It would match no spec, so the key kept under it would never be found, and the platform pays."""
+    with pytest.raises(ValueError, match=f"^{field} takes provider names as cloud_providers"):
+        KeyRules(**{"offered": (), field: ("openai", name)})
 
 
 def test_the_cloud_is_the_factorys_table():
