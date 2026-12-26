@@ -131,7 +131,8 @@ class ModelRouter:
 
     ``keep_first_key`` — **unsafe**, armed by a literal ``True``: the key is read when the client is
     built and never again. It saves the read, and a key that was replaced or removed is spent until the
-    process ends; so is the platform's, for a tenant that has added its own since."""
+    process ends; so is the platform's, for a tenant that has added its own since. When first turns
+    arrive together and read two keys, the one that is kept is the one whose answer came last."""
 
     def __init__(self, secrets: Optional[SecretReader], *, stages: "Mapping[str, StageKnobs]",
                  rules: KeyRules, climb: Optional[Climb] = None, retry: Optional[RetryPolicy] = None,
@@ -228,15 +229,14 @@ class ModelRouter:
         """The client for this tenant and model, built when there is none with the key in force.
         ``chosen`` holds the keys this turn has read: the stages of one model pay one way."""
         at = (tenant_id, spec, json, temperature)
-        keep = self._keep_first_key is True
-        held = self._built.get(at) if keep else None
+        held = self._built.get(at) if self._keep_first_key is True else None
         if held is None:
             if spec not in chosen:
                 chosen[spec] = await choose_key(spec, secrets=self._secrets, tenant_id=tenant_id,
                                                 rules=self._rules)
             choice = chosen[spec]
             held = self._built.get(at)          # after the await: another turn may have been here
-            if held is None or (held[0] != choice and not keep):
+            if held is None or held[0] != choice:
                 backend = build_chosen(spec, choice, efforts=self._efforts, base_url=self._base_url,
                                        temperature=temperature)
                 if json and hasattr(backend, "format"):     # a local model; a cloud one obeys the prompt

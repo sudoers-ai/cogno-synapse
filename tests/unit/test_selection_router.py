@@ -272,7 +272,7 @@ async def test_two_turns_at_once_do_not_break_each_other(keep):
     assert found == ["tenant-key", "other-key"] * 4
 
 
-async def test_two_first_turns_at_once_keep_one_client():
+async def test_two_first_turns_at_once_keep_the_key_read_last():
     class Changing(Store):
         """The key is replaced while two first turns are reading it; the second answer is the newer."""
         async def get(self, tenant_id, key):
@@ -281,10 +281,21 @@ async def test_two_first_turns_at_once_keep_one_client():
             await asyncio.sleep(0)
             return f"key-{mine}"
 
-    kept = await asyncio.gather(*(act(it) for it in [router(Changing(), keep_first_key=True)] * 2))
-    assert kept[0] is kept[1] and link(kept[0]).api_key == "key-1"
-    read = await asyncio.gather(*(act(it) for it in [router(Changing())] * 2))
-    assert [link(b).api_key for b in read] == ["key-1", "key-2"]
+    for keep in (False, True):
+        it = router(Changing(), keep_first_key=keep)
+        assert [link(b).api_key for b in await asyncio.gather(act(it), act(it))] == ["key-1", "key-2"]
+        assert link(await act(it)).api_key == ("key-2" if keep else "key-3")
+
+
+async def test_two_first_turns_at_once_with_one_key_share_one_client():
+    class Slow(Store):
+        async def get(self, tenant_id, key):
+            await asyncio.sleep(0)
+            return await super().get(tenant_id, key)
+
+    it = router(Slow(openai="tenant-key"), keep_first_key=True)
+    one, other = await asyncio.gather(act(it), act(it))
+    assert one is other
 
 
 # ── the climb ─────────────────────────────────────────────────────────────────────────────────
