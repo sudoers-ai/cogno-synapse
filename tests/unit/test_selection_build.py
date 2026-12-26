@@ -8,10 +8,11 @@ import pytest
 
 from cogno_synapse import FallbackBackend, MissingAPIKeyError, OllamaBackend, OpenAIBackend, create_backend
 from cogno_synapse.selection import (
-    PLATFORM, TENANT, KeyChoice, KeyStoreUnavailableError, build_backend, build_chosen, with_effort,
+    PLATFORM, TENANT, KeyChoice, KeyStoreUnavailableError, ModelRouter, StageKnobs, build_backend,
+    build_chosen, leaf_origins, with_effort,
 )
 
-from ._selection import RULES, Store, environment  # noqa: F401 - a fixture
+from ._selection import KEY_ENVS, RULES, Store, environment  # noqa: F401 - a fixture
 
 
 @pytest.fixture(autouse=True)
@@ -120,3 +121,32 @@ def test_the_choice_is_what_the_backend_is_built_with():
     assert (backend.api_key, backend.key_origin) == ("platform-key", PLATFORM)
     assert build_chosen("ollama:local", KeyChoice()).base_url == create_backend("ollama:local").base_url
     assert build_chosen("openai:small", KeyChoice()).key_origin is None, "not measured stays not measured"
+
+
+@pytest.mark.parametrize("spec", [
+    "openai:m", "xai:m", "groq:m", "anthropic:m", "gemini:m", "bedrock:m", "ollama:m"])
+def test_the_tenant_is_not_recorded_as_the_payer_of_a_call_without_its_key(spec, environment):  # noqa: F811
+    """With no key the factory reads the platform's: the platform pays, and the record says the tenant."""
+    environment(*KEY_ENVS)
+    for armed in (False, True):
+        with pytest.raises(MissingAPIKeyError, match="is not the tenant's to pay"):
+            build_chosen(spec, KeyChoice(None, TENANT), any_answer_is_a_key=armed)
+
+
+@pytest.mark.parametrize("spec,key", [
+    ("openai:m", ""), ("openai:m", "  "), ("openai:m", 0), ("bedrock:m", "tenant-key")], ids=repr)
+def test_nor_with_one_that_never_reaches_the_call(spec, key):
+    for armed in ({}, {"any_answer_is_a_key": 1}):
+        with pytest.raises(MissingAPIKeyError, match="is not the tenant's to pay"):
+            build_chosen(spec, KeyChoice(key, TENANT), **armed)
+    assert build_chosen(spec, KeyChoice(key, TENANT), any_answer_is_a_key=True).key_origin == TENANT
+
+
+async def test_the_unsafe_rule_reaches_the_builder():
+    rules = replace(RULES, any_answer_is_a_key=True)
+    store = Store(openai="")
+    paid = await build("openai:small", secrets=store, rules=rules)
+    assert (paid.api_key, paid.key_origin) == ("platform-key", TENANT)
+    routed = ModelRouter(store, stages={"act": StageKnobs(("act_model",))}, rules=rules)
+    found = await routed.backends_for("north", {"act_model": "openai:small"})
+    assert leaf_origins(found["act_backend"]) == [("small", TENANT)]

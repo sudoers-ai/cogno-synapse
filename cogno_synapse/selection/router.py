@@ -238,6 +238,7 @@ class ModelRouter:
             held = self._built.get(at)          # after the await: another turn may have been here
             if held is None or held[0] != choice:
                 backend = build_chosen(spec, choice, efforts=self._efforts, base_url=self._base_url,
+                                       any_answer_is_a_key=self._rules.any_answer_is_a_key,
                                        temperature=temperature)
                 if json and hasattr(backend, "format"):     # a local model; a cloud one obeys the prompt
                     backend.format = "json"

@@ -11,9 +11,12 @@ from typing import Any, Mapping, Optional, Sequence, TypeVar
 
 from cogno_homeo import CircuitBreaker, MetricsSink, RetryPolicy
 
+from cogno_synapse.errors import MissingAPIKeyError
 from cogno_synapse.factory import create_backend
 from cogno_synapse.fallback import FallbackBackend
-from cogno_synapse.selection.keys import KeyChoice, KeyRules, SecretReader, choose_key
+from cogno_synapse.selection.keys import (
+    TENANT, KeyChoice, KeyRules, SecretReader, _reaches_the_call, choose_key,
+)
 from cogno_synapse.selection.origins import stamp_origin
 
 B = TypeVar("B")
@@ -33,10 +36,21 @@ def with_effort(backend: B, spec: str, efforts: "Optional[Mapping[str, str]]") -
 
 
 def build_chosen(spec: str, choice: KeyChoice, *, efforts: "Optional[Mapping[str, str]]" = None,
-                 base_url: str = "", **backend_kwargs: Any) -> Any:
-    """The backend of ``spec`` with the key of ``choice``, which is written on it.
+                 base_url: str = "", any_answer_is_a_key: bool = False, **backend_kwargs: Any) -> Any:
+    """The backend of ``spec`` with the key of ``choice``, and whose it is written on it.
+
+    A choice that names the tenant as the payer and has no key of its own is a
+    :class:`~cogno_synapse.errors.MissingAPIKeyError`: the factory would read the platform's key, and
+    the record would say that the tenant paid. So is one whose key is blank or no text, or is for a
+    provider whose backend takes none; ``any_answer_is_a_key`` lets those pass, as the rule of the same
+    name in :class:`~cogno_synapse.selection.keys.KeyRules` does. **Unsafe**, armed by a literal ``True``.
 
     ``base_url`` is the address of a local model; empty, it is the factory's own default."""
+    paid = (choice.api_key is not None if any_answer_is_a_key is True
+            else _reaches_the_call(spec, choice.api_key))
+    if choice.origin == TENANT and not paid:
+        raise MissingAPIKeyError(
+            f"Model '{spec}' is not the tenant's to pay: the choice has no key that would reach the call.")
     if base_url:
         backend_kwargs["base_url"] = base_url
     backend = with_effort(create_backend(spec, api_key=choice.api_key, **backend_kwargs), spec, efforts)
@@ -75,7 +89,8 @@ async def build_backend(
     backends = []
     for spec in links:
         choice = await choose_key(spec, secrets=secrets, tenant_id=tenant_id, rules=rules)
-        backends.append(build_chosen(spec, choice, efforts=efforts, base_url=base_url, **backend_kwargs))
+        backends.append(build_chosen(spec, choice, efforts=efforts, base_url=base_url,
+                                     any_answer_is_a_key=rules.any_answer_is_a_key, **backend_kwargs))
     if len(backends) == 1:
         return backends[0]
     return FallbackBackend(backends, breaker=breaker, policy=retry, metrics=metrics)

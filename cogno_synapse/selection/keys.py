@@ -122,10 +122,22 @@ class KeyRules:
 class KeyChoice:
     """What a call leaves with. ``api_key`` is the tenant's value, or ``None``: the factory then reads
     the environment (``origin`` is :data:`PLATFORM`, or ``None`` when nobody can say) or needs no key
-    at all (a local model). The value is not in the ``repr``."""
+    at all (a local model). With :data:`TENANT` there is always a key. The value is not in the
+    ``repr``."""
 
     api_key: Optional[str] = field(default=None, repr=False)
     origin: Optional[str] = None
+
+
+def _is_a_key(value: Any) -> bool:
+    """Is ``value`` something a provider can be sent as a key? Text, and not blank."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _reaches_the_call(spec: str, key: Any) -> bool:
+    """Would a call to ``spec`` leave with ``key``? Not when it is no key, and not when the backend of
+    ``spec`` takes none."""
+    return _is_a_key(key) and parse_model_string(spec)[0] not in _READS_THE_ENVIRONMENT
 
 
 def _provider(spec: str, rules: KeyRules) -> str:
@@ -166,7 +178,7 @@ async def _stored(secrets: SecretReader, tenant_id: str, slot: str, rules: KeyRu
             f"the key store did not answer for '{slot}' ({error_label(exc)})") from None
     if value is None or rules.any_answer_is_a_key is True:
         return value
-    if not isinstance(value, str) or not value.strip():
+    if not _is_a_key(value):
         raise KeyStoreUnavailableError(f"what the key store holds for '{slot}' is not a key")
     return value
 
