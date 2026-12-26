@@ -128,6 +128,7 @@ BACKEND_SCHEMA_SUPPORT: "dict[str, str]" = {
     "OpenAIBackend": "structured",
     "OllamaBackend": "structured",
     "FallbackBackend": "structured",
+    "UniformLadder": "structured",
     "AnthropicBackend": "plain: no structured mode is wired into generate for this provider",
     "GeminiBackend": "plain: no structured mode is wired into generate for this provider",
     "GroqBackend": "plain: no structured mode is wired into generate for this provider",

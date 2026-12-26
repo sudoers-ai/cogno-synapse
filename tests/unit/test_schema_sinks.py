@@ -27,6 +27,7 @@ import cogno_synapse
 from cogno_synapse import (AnthropicBackend, BedrockBackend, FallbackBackend, GeminiBackend,
                            GroqBackend, OllamaBackend, OpenAIBackend, StructuredBackend)
 from cogno_synapse.schema import BACKEND_SCHEMA_SUPPORT, SCHEMA_FORMS
+from cogno_synapse.selection import UniformLadder
 
 PACKAGE = Path(cogno_synapse.__file__).resolve().parent
 
@@ -75,6 +76,7 @@ def build(name: str):
         "OpenAIBackend": lambda: OpenAIBackend(api_key="k"),
         "OllamaBackend": lambda: OllamaBackend("m"),
         "FallbackBackend": lambda: FallbackBackend([OllamaBackend("m")]),
+        "UniformLadder": lambda: UniformLadder([OllamaBackend("m")]),
         "AnthropicBackend": lambda: AnthropicBackend(api_key="k"),
         "GeminiBackend": lambda: GeminiBackend(api_key="k"),
         "GroqBackend": lambda: GroqBackend(api_key="k"),
