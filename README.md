@@ -104,6 +104,44 @@ is the one read that does. `key_validator` sends the providers you name to a pro
 plain text and forgets them with the process: a deployment writes its own adapter and encrypts the
 value column. Which providers are offered, and who may set a key, are the caller's.
 
+### Whose key pays: `cogno_synapse.selection`
+
+`create_backend` reads the installation's key from the environment when it is given none.
+`cogno_synapse.selection` answers first whose key a cloud call leaves with: the tenant's own, or the call
+is refused. The platform pays only where a rule says so by name.
+
+```python
+import asyncio
+
+from cogno_synapse import InMemoryApiKeyStore, MissingAPIKeyError
+from cogno_synapse.selection import ApiKeySecrets, KeyRules, ModelRouter, StageKnobs, leaf_origins
+
+
+async def main() -> None:
+    keys = InMemoryApiKeyStore()
+    await keys.upsert("north", "openai", "a-made-up-key", is_valid=True)
+    router = ModelRouter(
+        ApiKeySecrets(keys),
+        stages={"draft": StageKnobs(models=("draft_model", "general_model")),
+                "review": StageKnobs(models=("review_model", "general_model"), json=True)},
+        rules=KeyRules(offered=("openai", "anthropic")))        # the platform pays for no tenant
+
+    turn = await router.backends_for("north", {"general_model": "ollama:qwen3:8b",
+                                               "draft_model": "openai:gpt-4o-mini"})
+    print(leaf_origins(turn["draft_backend"]))                  # [('gpt-4o-mini', 'tenant')]
+    print(leaf_origins(turn["review_backend"]))                 # [('qwen3:8b', None)]: local
+    try:
+        await router.backends_for("south", {"draft_model": "openai:gpt-4o-mini"})
+    except MissingAPIKeyError as refusal:
+        print(refusal)                                          # south has no key, so nobody pays
+
+
+asyncio.run(main())
+```
+
+Who pays, case by case, and what a ledger can read afterwards:
+[`docs/HOST_INTEGRATION.md`](docs/HOST_INTEGRATION.md#who-pays-cogno_synapseselection).
+
 ## Does this model still exist?
 
 Providers deactivate models, and a configuration that names one keeps reading as valid until its
@@ -236,7 +274,7 @@ else:
 
 ## Scope
 
-This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's). It produces raw token counts but does not price them (the host does), and it carries no model list or business ladder (also host: `ModelLadder` only reads the catalog it is given). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
+This library is **transport only**, plus the port behind which a deployment keeps the keys that transport spends (`ApiKeyStore`; the durable adapter and its encryption are the host's) and the step that chooses the model and the key of a call by the rules it is given (`cogno_synapse.selection`). It produces raw token counts but does not price them (the host does), and it carries no model list or business ladder (also host: `ModelLadder` only reads the catalog it is given). Resilience is delegated to `cogno-homeo`; cognition lives in `cogno-anima`.
 
 ## The Cogno ecosystem
 
