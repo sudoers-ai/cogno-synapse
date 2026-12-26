@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — outages, the model listing, a tenant's keys and the ladder
+## Unreleased — outages, the model listing, a tenant's keys, the ladder and whose key pays
 
 - **`cogno_synapse.outages`**: `no_credit_refusal` says when a provider refused a call for money
   and `unavailable_class` names a provider's "this model is gone", both by walking the exception
@@ -25,6 +25,27 @@
 - **`probe_api_key` refuses a key its provider's header cannot carry** (a control character, a space
   at either end of the header's value): `False`, before there is a request. It used to read as valid
   because the request failed, and `httpcore` wrote the refused header at DEBUG.
+- **`cogno_synapse.selection`**: which model a call runs on, and whose key it leaves with. Every name,
+  list and number of a deployment is a parameter.
+  - `choose_key` answers who pays before there is a backend: the key the tenant stored, or a refusal.
+    The platform's key is spent only where a field of `KeyRules` says so by name. With
+    `platform_pays_without_key`, that is after the store answered "there is none" for every name of the
+    provider. A store that fails, or that holds something that is not a key, refuses the call
+    (`KeyStoreUnavailableError`). The fields that loosen this are marked **unsafe** and are off by
+    default. A name in `KeyRules` that is no cloud provider's is a `ValueError`. `ApiKeySecrets` reads
+    the keys from an `ApiKeyStore`.
+  - `build_backend` builds one spec or a chain with the key chosen for each link, and writes whose it is
+    on the backend (`stamp_origin`); `origins_of` and `origin_for` read it back per model, for a ledger.
+    `build_chosen` builds one spec from a choice already made, and refuses one that names the tenant as
+    the payer and has no key of its own.
+  - `ModelRouter` turns a tenant's settings into one backend per stage. The key is read on every turn: a
+    tenant that replaces its key stops spending the old one. `escalator_for` moves one stage to a
+    stronger model on a hard turn, up to a ceiling.
+  - `platform_cloud_rung` and `cloud_first` put a cheap cloud model, on the platform's key and with a
+    clock, in front of a floor. `UniformLadder` promises native tools only when every link has them.
+  - `build_embedder` and `verify_dimension`: the one embedder of a deployment, and the check of its width
+    before the first row is written.
+- **A test compares `LOGGING.md` with the source**: the events, their levels and the loggers.
 
 ### Security
 

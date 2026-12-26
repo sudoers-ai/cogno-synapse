@@ -97,6 +97,56 @@ Implement `ApiKeyStore` over your database: `list_keys`, `upsert`, `delete` and 
 `create_backend(spec, api_key=await store.get_key(tenant_id, provider))`. A listing, a log line and an
 audit entry take the record, never the value.
 
+### Who pays (`cogno_synapse.selection`)
+
+`create_backend(spec, api_key=None)` reads the installation's key: a tenant's key that was not found becomes
+the platform's bill without a word. This package decides first who pays, and refuses a call nobody pays for.
+
+| Concern | Owner |
+| --- | --- |
+| Which key a call leaves with, and the record of whose it was | **synapse** (`choose_key`, `stamp_origin`) |
+| Which providers have a place for a key; whether the platform may pay; what a turn does after a refusal | **host** (`KeyRules`, and the `except`) |
+| The names of the settings and the stages they decide | **host** (`StageKnobs`) |
+
+```python
+from cogno_homeo import RetryPolicy
+from cogno_synapse.selection import ApiKeySecrets, KeyRules, ModelRouter, StageKnobs
+
+STAGES = {"draft": StageKnobs(models=("draft_model", "general_model"))}
+rules = KeyRules(offered=("openai", "anthropic", "xai"))
+router = ModelRouter(ApiKeySecrets(store), stages=STAGES, rules=rules, retry=RetryPolicy(max_retries=1))
+backends = await router.backends_for(tenant_id, saved_settings)      # {"draft_backend": …}
+```
+
+| What happened | Default | With the switch |
+| --- | --- | --- |
+| The tenant stored a key | the tenant pays | — |
+| The tenant stored a key for `bedrock`, whose backend takes none | `MissingAPIKeyError` | — |
+| The store answered `None` | `MissingAPIKeyError` | `platform_pays_without_key=True`: the platform pays, once the store answered `None` for every name of the provider, offered or not |
+| No list (`offered`, `by_own_name`) has the provider, under any of its names | `MissingAPIKeyError`, and the store is not asked | `platform_pays_without_key=True`: the same, and a key found there is spent. With `platform_pays_unasked=True` too (**unsafe**) the store is not asked, and the platform pays |
+| No store, or no `tenant_id` | `MissingAPIKeyError` | `platform_pays_without_tenant=True`: the platform pays, recorded as `None` |
+| The store failed when it was asked | `KeyStoreUnavailableError` | none |
+| The store holds a blank, or something that is no text | `KeyStoreUnavailableError` | `any_answer_is_a_key=True` (**unsafe**): it counts as the tenant's key |
+
+* Catch both errors where the turn is assembled. A fallback to the platform's model there is a decision
+  about who pays too: take it on purpose, and write it down.
+* `KeyRules.offered` is the list of your console, without what is no model provider: a name that is not in
+  `cloud_providers()`, letter by letter, is a `ValueError`. `grok` and `xai` (and `kimi` and `moonshot`) are
+  one provider under two names: with both offered, a key stored under either serves both.
+* The OpenAI SDK reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and, in recent versions,
+  `OPENAI_CUSTOM_HEADERS`, and sends them beside a tenant's key too; `OPENAI_BASE_URL` is the address of
+  `openai:` models. Leave the four unset where tenants' keys are spent.
+* The key is read on every turn. `keep_first_key=True` (**unsafe**) reads it when a client is built and not
+  again while the client is kept, and goes on spending a key the tenant has replaced.
+* For a ledger: `origins_of(backends.values())` once per attempt, then `origin_for(model, origins)` per row.
+  `"tenant"` and `"platform"` say whose credential was charged; `None` is a local model, or "not measured".
+* A backend the platform builds for itself: `build_chosen(spec, KeyChoice(None, platform_origin(spec, rules)))`.
+* The floor of a deployment: `cloud_first(floor, platform_cloud_rung(spec, allowed=…, timeout_s=…,
+  unavailable=count))`. `allowed` lists the providers the platform agrees to pay for there.
+* The embedder is one for everybody, and a cloud one is on the platform's key:
+  `build_embedder(spec, dimensions=…)`, then `await verify_dimension(embedder, expected=…, spec=spec)`
+  before the first row is written.
+
 ## 3. Embedder
 
 ```python
