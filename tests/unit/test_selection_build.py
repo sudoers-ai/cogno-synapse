@@ -119,3 +119,4 @@ def test_the_choice_is_what_the_backend_is_built_with():
     backend = build_chosen("openai:small", KeyChoice(None, PLATFORM))
     assert (backend.api_key, backend.key_origin) == ("platform-key", PLATFORM)
     assert build_chosen("ollama:local", KeyChoice()).base_url == create_backend("ollama:local").base_url
+    assert build_chosen("openai:small", KeyChoice()).key_origin is None, "not measured stays not measured"

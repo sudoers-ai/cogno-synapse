@@ -208,14 +208,34 @@ async def test_the_first_key_is_kept_only_when_asked_for_by_name():
     assert link(await act(read)).api_key == "new-key"
 
 
-async def test_a_client_is_never_shared_between_tenants():
-    class Everybody(Store):
-        async def get(self, tenant_id, key):
-            return f"key-of-{tenant_id}"
+class Everybody(Store):
+    """Every tenant has a key, and it says whose it is."""
+    async def get(self, tenant_id, key):
+        return f"key-of-{tenant_id}"
 
-    it = router(Everybody())
+
+@pytest.mark.parametrize("keep", [False, True])
+async def test_a_client_is_never_shared_between_tenants(keep):
+    it = router(Everybody(), keep_first_key=keep)
     assert [link(await act(it, tenant)).api_key for tenant in ("north", "south", "north")] == [
         "key-of-north", "key-of-south", "key-of-north"]
+
+
+async def test_one_model_name_under_two_providers_is_two_clients():
+    it = router(Store(openai="tenant-key", xai="other-key"), keep_first_key=True)
+    found = [link((await it.backends_for("north", {"act_model": spec}))["act_backend"])
+             for spec in ("openai:a", "xai:a")]
+    assert [(b.api_key, b.base_url) for b in found] == [
+        ("tenant-key", None), ("other-key", "https://api.x.ai/v1")]
+
+
+async def test_one_model_with_another_format_or_temperature_is_another_client():
+    it = router()
+    found = await it.backends_for("north", {"any_model": "ollama:a", "second_model": "ollama:a",
+                                            "any_heat": 0.6})
+    assert {stage: (link(b).format, link(b).temperature) for stage, b in found.items()} == {
+        "read_backend": ("json", 0.6), "act_backend": (None, 0.6), "check_backend": ("json", 0.0),
+        "second_look_backend": (None, 0.0)}
 
 
 # ── the cache ─────────────────────────────────────────────────────────────────────────────────
@@ -356,6 +376,28 @@ async def test_the_stronger_model_is_paid_by_the_same_rule():
         await escalator(secrets=Store(OSError()), rules=PLATFORM_MAY)
     paid = await escalator({"ceiling": "TOP"}, secrets=Store(), rules=PLATFORM_MAY)
     assert leaf_origins(paid(turn("TOP"), "act")) == [("l", PLATFORM)]
+
+
+async def climbs_with(it, tenant_id):
+    """The key the stronger model of ``tenant_id`` leaves with."""
+    escalate = await it.escalator_for(tenant_id, {"act_model": "openai:s", "ceiling": "TOP"},
+                                      allow=True, ladder=LADDER)
+    return link(escalate(turn("TOP"), "act")).api_key
+
+
+@pytest.mark.parametrize("keep", [False, True])
+async def test_the_stronger_model_is_paid_by_the_tenant_of_the_turn(keep):
+    it = router(Everybody(), climb=CLIMB, keep_first_key=keep)
+    assert [await climbs_with(it, tenant) for tenant in ("north", "south", "north")] == [
+        "key-of-north", "key-of-south", "key-of-north"]
+
+
+async def test_the_stronger_model_is_on_the_key_in_force():
+    store = Store(openai="old-key")
+    it = router(store, climb=CLIMB)
+    assert await climbs_with(it, "north") == "old-key"
+    store.keys["openai"] = "new-key"
+    assert await climbs_with(it, "north") == "new-key"
 
 
 async def test_a_climb_is_told_and_one_that_cannot_be_told_does_not_happen(caplog):
