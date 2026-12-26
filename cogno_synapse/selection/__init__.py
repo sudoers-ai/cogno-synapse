@@ -8,6 +8,8 @@ of a turn. Every name, list and number of a deployment is a parameter.
   named rule, or a refusal;
 * :mod:`~cogno_synapse.selection.origins` — whose key it was, kept on the backend and read per model;
 * :mod:`~cogno_synapse.selection.build` — specs → one backend, or a chain;
+* :mod:`~cogno_synapse.selection.router` — a tenant's settings → one backend per stage, and the climb
+  of a hard turn;
 * :mod:`~cogno_synapse.selection.floor` — a cheap cloud model in front of the floor, paid by the platform.
 """
 
@@ -18,10 +20,14 @@ from cogno_synapse.selection.keys import (
     choose_key, cloud_providers, key_slot, platform_origin,
 )
 from cogno_synapse.selection.origins import leaf_origins, origin_for, origins_of, stamp_origin
+from cogno_synapse.selection.router import (
+    Climb, Escalator, ModelRouter, StageKnobs, resolve_specs, resolve_temperatures,
+)
 
 __all__ = [
-    "ApiKeySecrets", "KeyChoice", "KeyRules", "KeyStoreUnavailableError", "PLATFORM",
-    "SecretReader", "TENANT", "UniformLadder", "build_backend", "build_chosen", "choose_key",
-    "cloud_first", "cloud_providers", "floor_spec", "key_slot", "leaf_origins", "origin_for",
-    "origins_of", "platform_cloud_rung", "platform_origin", "stamp_origin", "with_effort",
+    "ApiKeySecrets", "Climb", "Escalator", "KeyChoice", "KeyRules", "KeyStoreUnavailableError",
+    "ModelRouter", "PLATFORM", "SecretReader", "StageKnobs", "TENANT", "UniformLadder",
+    "build_backend", "build_chosen", "choose_key", "cloud_first", "cloud_providers", "floor_spec",
+    "key_slot", "leaf_origins", "origin_for", "origins_of", "platform_cloud_rung",
+    "platform_origin", "resolve_specs", "resolve_temperatures", "stamp_origin", "with_effort",
 ]

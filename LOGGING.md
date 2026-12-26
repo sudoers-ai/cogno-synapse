@@ -33,7 +33,7 @@ tenant context). Nothing here attaches a handler, sets a formatter or calls `bas
 | `cogno_synapse.key_probe` | `probe_api_key` |
 | `cogno_synapse.model_listing` | `LiveModels` |
 | `cogno_synapse.tool_parsing` | `parse_tool_calls_from_text` |
-| `cogno_synapse.selection` | the package `cogno_synapse.selection`: its floor. The choice of a key writes no line |
+| `cogno_synapse.selection` | the package `cogno_synapse.selection`: its floor and its router. The choice of a key writes no line |
 
 `cogno_synapse/_obs.py` has no logger of its own: its three helpers write to the logger of the
 backend that calls them.
