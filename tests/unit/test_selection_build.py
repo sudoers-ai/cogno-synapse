@@ -150,3 +150,19 @@ async def test_the_unsafe_rule_reaches_the_builder():
     routed = ModelRouter(store, stages={"act": StageKnobs(("act_model",))}, rules=rules)
     found = await routed.backends_for("north", {"act_model": "openai:small"})
     assert leaf_origins(found["act_backend"]) == [("small", TENANT)]
+
+
+@pytest.mark.parametrize("spec,address", [
+    ("openai:m", "https://gateway.example/v1/"), ("xai:m", "https://api.x.ai/v1/")])
+async def test_what_the_environment_adds_to_a_tenants_key(spec, address, monkeypatch):
+    """Not a promise of this package: the note in ``keys`` says it, and this is where it was read."""
+    monkeypatch.setenv("OPENAI_ORG_ID", "platform-organisation")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "platform-project")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.example/v1")
+    backend = await build(spec, secrets=Store(openai="tenant-key", xai="tenant-key"))
+    client = backend._client()
+    assert (client.api_key, str(client.base_url)) == ("tenant-key", address)
+    sent = {name.lower(): value for name, value in client.default_headers.items()}
+    assert (sent["openai-organization"], sent["openai-project"]) == (
+        "platform-organisation", "platform-project")
+    await backend.aclose()

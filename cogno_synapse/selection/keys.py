@@ -17,6 +17,15 @@ is after the store answered ``None`` for every name of the provider, offered or 
 pay for a store that was asked and could not be read; two unsafe ones, ``platform_pays_unasked`` and
 ``prefix_as_written``, make it pay for a call the store was not asked about.
 
+What is chosen here is the key, and the environment may still add to it. The OpenAI SDK reads variables
+of its own when it builds a client, and :class:`~cogno_synapse.openai_backend.OpenAIBackend` gives it
+nothing for them, so they travel beside the TENANT's key too: ``OPENAI_ORG_ID`` and
+``OPENAI_PROJECT_ID`` go as headers, to OpenAI and to every compatible provider, and
+``OPENAI_BASE_URL`` is the address of ``openai:`` models. Recent versions also send the headers of
+``OPENAI_CUSTOM_HEADERS``. An organisation that is not the key's own may get the call refused, so a
+deployment that spends its tenants' keys leaves the four unset. The SDKs of the other providers may read variables of
+their own, and none was checked for this note.
+
 Nothing here logs, and no ``repr`` or exception of this module carries a key.
 """
 
