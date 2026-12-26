@@ -10,10 +10,15 @@ of a turn. Every name, list and number of a deployment is a parameter.
 * :mod:`~cogno_synapse.selection.build` — specs → one backend, or a chain;
 * :mod:`~cogno_synapse.selection.router` — a tenant's settings → one backend per stage, and the climb
   of a hard turn;
-* :mod:`~cogno_synapse.selection.floor` — a cheap cloud model in front of the floor, paid by the platform.
+* :mod:`~cogno_synapse.selection.floor` — a cheap cloud model in front of the floor, paid by the platform;
+* :mod:`~cogno_synapse.selection.embedder` — the one embedder of a deployment.
 """
 
 from cogno_synapse.selection.build import build_backend, build_chosen, with_effort
+from cogno_synapse.selection.embedder import (
+    EmbedderUnverifiedError, EmbeddingWidthError, build_embedder, embed_dimensions, embed_spec,
+    verify_dimension,
+)
 from cogno_synapse.selection.floor import UniformLadder, cloud_first, floor_spec, platform_cloud_rung
 from cogno_synapse.selection.keys import (
     PLATFORM, TENANT, ApiKeySecrets, KeyChoice, KeyRules, KeyStoreUnavailableError, SecretReader,
@@ -25,9 +30,10 @@ from cogno_synapse.selection.router import (
 )
 
 __all__ = [
-    "ApiKeySecrets", "Climb", "Escalator", "KeyChoice", "KeyRules", "KeyStoreUnavailableError",
-    "ModelRouter", "PLATFORM", "SecretReader", "StageKnobs", "TENANT", "UniformLadder",
-    "build_backend", "build_chosen", "choose_key", "cloud_first", "cloud_providers", "floor_spec",
-    "key_slot", "leaf_origins", "origin_for", "origins_of", "platform_cloud_rung",
-    "platform_origin", "resolve_specs", "resolve_temperatures", "stamp_origin", "with_effort",
+    "ApiKeySecrets", "Climb", "EmbedderUnverifiedError", "EmbeddingWidthError", "Escalator",
+    "KeyChoice", "KeyRules", "KeyStoreUnavailableError", "ModelRouter", "PLATFORM", "SecretReader",
+    "StageKnobs", "TENANT", "UniformLadder", "build_backend", "build_chosen", "build_embedder",
+    "choose_key", "cloud_first", "cloud_providers", "embed_dimensions", "embed_spec", "floor_spec",
+    "key_slot", "leaf_origins", "origin_for", "origins_of", "platform_cloud_rung", "platform_origin",
+    "resolve_specs", "resolve_temperatures", "stamp_origin", "verify_dimension", "with_effort",
 ]
