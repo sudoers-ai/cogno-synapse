@@ -12,8 +12,10 @@ The rule, with a :class:`KeyRules` that says nothing more than which keys the st
 * no key, no tenant, no store, a store that fails or one that answers something that is not a key
   is a **refusal**, never the platform's key.
 
-The platform pays where a field of :class:`KeyRules` says so by name, and then only for a store that
-answered ``None``. No field makes it pay for a store that could not be read.
+The platform pays where a field of :class:`KeyRules` says so by name. For a tenant that is known, that
+is after the store answered ``None`` for every name of the provider, offered or not. No field makes it
+pay for a store that was asked and could not be read; two unsafe ones, ``platform_pays_unasked`` and
+``prefix_as_written``, make it pay for a call the store was not asked about.
 
 Nothing here logs, and no ``repr`` or exception of this module carries a key.
 """
@@ -48,7 +50,7 @@ class KeyStoreUnavailableError(SynapseError):
 class SecretReader(Protocol):
     """The one read a key needs: ``get(tenant_id, "<provider>_key")`` → the value, or ``None``.
 
-    ``None`` is the only way to say "there is no key"."""
+    ``None`` is the only way to say "there is no key", for a provider the store never heard of too."""
 
     async def get(self, tenant_id: str, key: str) -> Optional[str]: ...
 
@@ -83,12 +85,17 @@ class KeyRules:
 
     The two switches under which the platform pays. Only a literal ``True`` arms them:
 
-    * ``platform_pays_without_key`` — the tenant is known, the store answered, and it has no key;
+    * ``platform_pays_without_key`` — the tenant is known, the store answered, and it has no key. The
+      store is then asked for every name of the provider, the ones nobody offers too: a key found there
+      is the tenant's, and it is spent;
     * ``platform_pays_without_tenant`` — there is no store or no ``tenant_id``, so nobody can say
       whose call it is. Such a call is recorded as ``None``, "not measured".
 
-    The last three make the answer less true, and a new deployment leaves them alone:
+    The last four make the answer less true, and a new deployment leaves them alone:
 
+    * ``platform_pays_unasked`` — **unsafe**: under ``platform_pays_without_key``, the store is asked for
+      the names in the two lists and no other. A provider that is in neither is charged to the platform
+      while the store is down, or while the tenant's key for it is there;
     * ``any_answer_is_a_key`` — **unsafe**: whatever the store answers, except ``None``, counts as the
       tenant's key. With an empty value, or with a provider whose backend takes no key, the call leaves
       with the platform's key and the record says that the tenant paid;
@@ -101,6 +108,7 @@ class KeyRules:
     by_own_name: "Collection[str]" = ()
     platform_pays_without_key: bool = False
     platform_pays_without_tenant: bool = False
+    platform_pays_unasked: bool = False
     any_answer_is_a_key: bool = False
     prefix_as_written: bool = False
     unrecorded: "Collection[str]" = ()
@@ -178,8 +186,11 @@ async def choose_key(spec: str, *, secrets: Optional[SecretReader], tenant_id: s
             raise MissingAPIKeyError(
                 f"Model '{spec}' needs a tenant's own key, and there is no key store or no tenant_id.")
         return KeyChoice()
+    names = _places(provider, rules)
+    if rules.platform_pays_without_key is True and rules.platform_pays_unasked is not True:
+        names += [name for name in (provider, *_aliases(provider)) if name in cloud and name not in names]
     key = None
-    for slot in _places(provider, rules):
+    for slot in names:
         key = await _stored(secrets, tenant_id, slot, rules)
         if key is not None:
             break

@@ -19,7 +19,8 @@ from cogno_synapse.selection import (
 from ._selection import KEY_ENVS, RULES, Store, environment  # noqa: F401 - a fixture
 
 ANY = "openai:some-model"
-GENEROUS = replace(RULES, platform_pays_without_key=True, platform_pays_without_tenant=True)
+PLATFORM_MAY = replace(RULES, platform_pays_without_key=True)
+GENEROUS = replace(PLATFORM_MAY, platform_pays_without_tenant=True)
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +97,8 @@ async def test_a_call_that_is_nobodys_is_a_refusal(secrets, tenant_id, rules):
 
 
 #: Everything the platform may be asked to pay for, and still not this.
-EVERY_PERMISSION = replace(GENEROUS, prefix_as_written=True, unrecorded=("groq",))
+EVERY_PERMISSION = replace(GENEROUS, prefix_as_written=True, unrecorded=("groq",),
+                           platform_pays_unasked=True)
 
 
 @pytest.mark.parametrize("rules", [RULES, GENEROUS, EVERY_PERMISSION],
@@ -140,6 +142,38 @@ async def test_the_platform_pays_for_a_tenant_without_a_key_when_the_rule_says_s
     assert store.asked == [("north", "openai_key")], "it asked before it decided"
     assert await choose("kimi:some-model", secrets=store, rules=rules) == KeyChoice(None, PLATFORM)
     assert await choose("bedrock:some-model", secrets=store, rules=rules) == KeyChoice(None, PLATFORM)
+
+
+@pytest.mark.parametrize("rules", [
+    PLATFORM_MAY, GENEROUS, replace(PLATFORM_MAY, platform_pays_unasked=1),
+    replace(PLATFORM_MAY, platform_pays_unasked="true")], ids=["one", "both", "1", "text"])
+async def test_the_platform_pays_for_a_provider_nobody_offers_only_after_the_store_said_no(rules):
+    down = Store(ConnectionError("no route"))
+    with pytest.raises(KeyStoreUnavailableError):
+        await choose("deepseek:some-model", secrets=down, rules=rules)
+    assert down.asked == [("north", "deepseek_key")]
+    empty = Store()
+    assert await choose("kimi:some-model", secrets=empty, rules=rules) == KeyChoice(None, PLATFORM)
+    assert empty.asked == [("north", "kimi_key"), ("north", "moonshot_key")], "under both its names"
+
+
+@pytest.mark.parametrize("spec,stored", [
+    ("deepseek:some-model", "deepseek"), ("kimi:some-model", "moonshot"), ("grok:some-model", "grok"),
+    ("xai:some-model", "grok")])
+async def test_a_key_found_under_a_name_nobody_offers_is_spent_before_the_platforms(spec, stored):
+    store = Store(**{stored: "tenant-key"})
+    assert await choose(spec, secrets=store, rules=PLATFORM_MAY) == KeyChoice("tenant-key", TENANT)
+
+
+async def test_the_platform_pays_unasked_only_when_a_rule_says_so():
+    rules = replace(PLATFORM_MAY, platform_pays_unasked=True)
+    store = Store(ConnectionError("no route"), deepseek="tenant-key")
+    assert await choose("deepseek:some-model", secrets=store, rules=rules) == KeyChoice(None, PLATFORM)
+    assert store.asked == []
+    with pytest.raises(KeyStoreUnavailableError):                # an offered one is still asked for
+        await choose(secrets=store, rules=rules)
+    with pytest.raises(MissingAPIKeyError):                      # it lets nobody pay by itself
+        await choose("deepseek:some-model", secrets=store, rules=replace(RULES, platform_pays_unasked=True))
 
 
 async def test_a_call_that_is_nobodys_is_recorded_as_not_measured():
