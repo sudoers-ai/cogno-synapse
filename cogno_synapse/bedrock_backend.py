@@ -19,6 +19,7 @@ import logging
 from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
 from cogno_synapse._obs import log_done, log_request, warn_if_retryable
+from cogno_synapse._system_text import system_text_of
 
 logger = logging.getLogger("cogno_synapse.bedrock")
 
@@ -177,13 +178,12 @@ class BedrockBackend:
 
     @staticmethod
     def _convert_messages(messages: list[dict]) -> tuple[str, list[dict]]:
-        system_text = ""
+        system_text = system_text_of(messages)
         out: list[dict] = []
         for msg in messages:
             role = msg.get("role")
             if role == "system":
-                system_text = msg.get("content", "")
-                continue
+                continue                      # in ``system_text``
             if role == "tool":
                 tr = {"toolResult": {"toolUseId": msg.get("tool_call_id", ""),
                                      "content": [{"text": msg.get("content", "")}],

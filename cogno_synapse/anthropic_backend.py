@@ -21,6 +21,7 @@ from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.timeouts import SDK_MAX_RETRIES, cloud_timeout
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
 from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
+from cogno_synapse._system_text import system_text_of
 
 logger = logging.getLogger("cogno_synapse.anthropic")
 
@@ -154,12 +155,12 @@ class AnthropicBackend:
     @staticmethod
     def _convert_messages(messages: list[dict]) -> tuple[str, list[dict]]:
         """OpenAI-format messages → (system_text, anthropic_messages)."""
-        system_text = ""
+        system_text = system_text_of(messages, takes_parts=True)
         out: list[dict] = []
         for msg in messages:
             role = msg.get("role", "user")
             if role == "system":
-                system_text = msg.get("content", "")
+                continue                      # in ``system_text``
             elif role == "tool":
                 block = {"type": "tool_result", "tool_use_id": msg.get("tool_call_id", ""),
                          "content": msg.get("content", "")}

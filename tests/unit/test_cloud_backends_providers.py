@@ -7,13 +7,14 @@ into ``sys.modules``. Covers generate + chat_with_tools (native tool_calls and
 the text-rescue branch) + message conversion + error contract.
 """
 
+import hashlib
 import json
 import sys
 import types as pytypes
 
 import pytest
 
-from cogno_synapse import AnthropicBackend, GroqBackend, GeminiBackend, BedrockBackend
+from cogno_synapse import AnthropicBackend, GroqBackend, GeminiBackend, BedrockBackend, OpenAIBackend
 from cogno_synapse.errors import InvalidAPIKeyError
 
 
@@ -452,3 +453,207 @@ def test_gemini_nested_tool_args_serialize_without_error():
     nested = _Composite({"slot": _Composite({"day": "fri"})})
     dumped = _json.dumps(dict(nested), default=_proto_to_plain)   # mirrors the backend call
     assert _json.loads(dumped) == {"slot": {"day": "fri"}}
+
+
+# ════════════════ every system message of the list reaches the model ════════════════
+#
+# Anthropic, Bedrock and Gemini take the system text outside the conversation, and a list may carry
+# several system messages: who the assistant is at the top and, after the user's message, a note
+# about a call that already ran. Each adapter used to send the last one only.
+
+TAKE_ONE_SYSTEM_TEXT = ("anthropic", "bedrock", "gemini")
+PERSONA = "You are the front desk of a sailing school.\n\nAnswer in one paragraph.\n"
+NOTE = "[ALREADY DONE] book_lesson\nThe lesson is booked for Friday."
+CONVERSATION = [
+    {"role": "user", "content": "Book Friday, and Monday too."},
+    {"role": "assistant", "content": "One moment.", "tool_calls": [
+        {"id": "t1", "function": {"name": "book_lesson", "arguments": '{"day": "friday"}'}},
+        {"id": "t2", "function": {"name": "book_lesson", "arguments": '{"day": "monday"}'}}]},
+    {"role": "tool", "tool_call_id": "t1", "content": "booked"},
+    {"role": "tool", "tool_call_id": "t2", "content": "no place left"},
+    {"role": "assistant", "content": "Friday is booked, Monday is full."},
+    {"role": "user", "content": "Thank you."},
+]
+BOOK_LESSON = [{"type": "function", "function": {
+    "name": "book_lesson", "description": "Books a lesson.",
+    "parameters": {"type": "object", "properties": {"day": {"type": "string"}}}}}]
+
+
+def _system(content):
+    return {"role": "system", "content": content}
+
+
+def _plain(value):
+    """A request as plain data: Gemini's types are attribute bags here."""
+    if isinstance(value, _Box):
+        value = vars(value)
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    return [_plain(item) for item in value] if isinstance(value, (list, tuple)) else value
+
+
+def _listening(provider, monkeypatch):
+    """``(backend, seen)``: a backend whose client keeps every request it is given in ``seen``."""
+    seen: list = []
+
+    def client(kind, response):
+        return kind(lambda **request: seen.append(_plain(request)) or response)
+
+    if provider == "bedrock":
+        backend = BedrockBackend(model="m")
+        backend._client = client(FakeBedrockClient, _bedrock_resp())
+        return backend, seen
+    if provider == "gemini":
+        _inject_fake_genai(monkeypatch, None)
+    cls, fake = {
+        "anthropic": (AnthropicBackend, client(FakeAnthropicClient, _anthropic_resp())),
+        "gemini": (GeminiBackend, client(FakeGeminiClient, _gemini_resp())),
+        "groq": (GroqBackend, client(FakeGroqClient, _openai_shaped())),
+        "openai": (OpenAIBackend, client(FakeGroqClient, _openai_shaped())),
+    }[provider]
+    backend = cls(model="m", api_key="k")
+    monkeypatch.setattr(backend, "_client", lambda: fake)
+    return backend, seen
+
+
+def _system_received(provider, request):
+    """The system text of a request, read where each provider reads it."""
+    if provider == "gemini":
+        return request["config"].get("system_instruction")
+    if provider == "bedrock":
+        (block,) = request["system"]
+        assert list(block) == ["text"]
+        return block["text"]
+    return request.get("system")
+
+
+def _convert(provider, messages):
+    """``(system text, conversation)`` as ``provider``'s adapter converts ``messages``."""
+    if provider == "gemini":
+        types = pytypes.SimpleNamespace(Content=_Box, Part=_Box, FunctionCall=_Box, FunctionResponse=_Box)
+        return tuple(_plain(GeminiBackend._convert_messages(messages, types)))
+    cls = {"anthropic": AnthropicBackend, "bedrock": BedrockBackend}[provider]
+    return tuple(_plain(cls._convert_messages(messages)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+async def test_the_model_receives_the_persona_and_the_note(provider, monkeypatch):
+    """On the turn that confirms a write the note took the persona's place, and the model answered
+    without knowing who it was."""
+    backend, seen = _listening(provider, monkeypatch)
+    await backend.chat_with_tools(
+        [_system(PERSONA), {"role": "user", "content": "yes"}, _system(NOTE)], BOOK_LESSON)
+    assert _system_received(provider, seen[0]) == f"{PERSONA}\n\n{NOTE}"
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_system_messages_go_in_the_order_they_came(provider):
+    messages = [_system("one"), CONVERSATION[0], _system("two"), *CONVERSATION[1:], _system("three")]
+    system, _ = _convert(provider, messages)
+    assert system == "one\n\ntwo\n\nthree"
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_a_text_cut_at_a_blank_line_is_the_same_request(provider):
+    """So a caller may send the part that never changes in a message of its own, first."""
+    whole = _convert(provider, [_system(f"{PERSONA}\n\n{NOTE}"), *CONVERSATION])
+    assert _convert(provider, [_system(PERSONA), _system(NOTE), *CONVERSATION]) == whole
+
+
+#: SHA-256 of the whole request for ONE system message, taken on the tree before this section existed.
+#: Take it again only when a request changes on purpose.
+REQUEST_BEFORE = {
+    "anthropic": "72e7b511b2c77a1c9b79ec3150dacf330099404a7edfc8a7efc8fd94fa4689eb",
+    "bedrock": "f1ec6713e1b0ba3e33e05b0fbd813c19c8591023a9a899ce002ab90e1b22d2ef",
+    "gemini": "cc047a59e8e04927062a8367eb19889413b888a9d953bfe6bcf5e9e3b23b4a0f",
+    "groq": "36a919ba156c47cc64f977324cf3f06999d29ae8e31571583a3c6dcfddd427ed",
+    "openai": "6676b10a2b608e9fb7fa7e64695fe5fe6be0eff8262e8cf4ae1eddba66d61fbc",
+}
+
+
+def _digest(request):
+    return hashlib.sha256(json.dumps(request, ensure_ascii=False).encode()).hexdigest()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", sorted(REQUEST_BEFORE))
+async def test_one_system_message_is_the_request_it_was(provider, monkeypatch):
+    backend, seen = _listening(provider, monkeypatch)
+    for text in (PERSONA, PERSONA + " "):
+        await backend.chat_with_tools([_system(text), *CONVERSATION], BOOK_LESSON, "required")
+    same, one_space_more = map(_digest, seen)
+    assert same == REQUEST_BEFORE[provider]
+    assert one_space_more != same                 # the control: the digest sees one byte
+
+
+@pytest.mark.parametrize("text", [PERSONA, "\n\n  indented", "ends in a blank line\n\n", "  \n"])
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_a_system_message_alone_goes_as_it_was_written(provider, text):
+    assert _convert(provider, [_system(text), *CONVERSATION])[0] == text
+
+
+@pytest.mark.parametrize("nothing", ["", "  \n", None, [], [{"type": "text", "text": ""}]])
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_a_system_message_that_says_nothing_changes_nothing(provider, nothing):
+    alone = _convert(provider, [_system(PERSONA), *CONVERSATION])
+    assert _convert(provider, [_system(PERSONA), *CONVERSATION, _system(nothing)]) == alone
+    assert _convert(provider, [_system(nothing), _system(PERSONA), *CONVERSATION]) == alone
+
+
+@pytest.mark.parametrize("nothing", ["", None, []])
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_no_system_text_is_an_empty_string(provider, nothing):
+    assert _convert(provider, [_system(nothing), *CONVERSATION])[0] == ""
+    assert _convert(provider, CONVERSATION)[0] == ""
+
+
+IN_PARTS = [{"type": "text", "text": "one", "cache_control": {"type": "ephemeral"}},
+            {"type": "image_url", "image_url": {"url": "a.png"}}, {"type": "text", "text": "two"}]
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_a_content_in_parts_gives_the_text_of_each_part(provider):
+    system, _ = _convert(provider, [_system(IN_PARTS), CONVERSATION[0], _system(NOTE)])
+    assert system == f"one\n\ntwo\n\n{NOTE}"
+
+
+@pytest.mark.parametrize("provider, received", [
+    ("anthropic", IN_PARTS),       # its own shape for a system text: the cache marker stays in its place
+    ("bedrock", "one\n\ntwo"),     # these two take the text of a string only
+    ("gemini", "one\n\ntwo"),
+])
+def test_one_system_message_in_parts(provider, received):
+    assert _convert(provider, [_system(IN_PARTS), *CONVERSATION])[0] == received
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_a_system_message_stays_out_of_the_conversation(provider):
+    """Wherever it stands, between two results of one round too."""
+    _, conversation = _convert(provider, CONVERSATION)
+    for at in range(len(CONVERSATION) + 1):
+        messages = [*CONVERSATION[:at], _system(NOTE), *CONVERSATION[at:]]
+        assert _convert(provider, messages) == (NOTE, conversation)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["groq", "openai"])
+async def test_a_provider_that_takes_the_list_gets_every_message_in_its_place(provider, monkeypatch):
+    backend, seen = _listening(provider, monkeypatch)
+    messages = [_system(PERSONA), {"role": "user", "content": "yes"}, _system(NOTE)]
+    await backend.chat_with_tools(messages, BOOK_LESSON)
+    assert seen[0]["messages"] == [_system(PERSONA), {"role": "user", "content": "yes"}, _system(NOTE)]
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_every_system_message_counts_whatever_it_looks_like(provider):
+    """Two equal notes are two calls that ran. Parts may be a tuple, and bare strings."""
+    assert _convert(provider, [_system(NOTE), _system(NOTE)])[0] == f"{NOTE}\n\n{NOTE}"
+    in_parts = _system(({"text": "one"}, "two"))
+    assert _convert(provider, [in_parts, _system("three")])[0] == "one\n\ntwo\n\nthree"
+    assert _convert(provider, [_system(PERSONA), {"role": "system"}])[0] == PERSONA
+
+
+@pytest.mark.parametrize("nothing", ["", "  \n", None, []])
+def test_a_blank_note_leaves_the_cache_markers_where_they_are(nothing):
+    assert _convert("anthropic", [_system(IN_PARTS), *CONVERSATION, _system(nothing)])[0] == IN_PARTS
