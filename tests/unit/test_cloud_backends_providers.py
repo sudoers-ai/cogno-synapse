@@ -643,3 +643,17 @@ async def test_a_provider_that_takes_the_list_gets_every_message_in_its_place(pr
     messages = [_system(PERSONA), {"role": "user", "content": "yes"}, _system(NOTE)]
     await backend.chat_with_tools(messages, BOOK_LESSON)
     assert seen[0]["messages"] == [_system(PERSONA), {"role": "user", "content": "yes"}, _system(NOTE)]
+
+
+@pytest.mark.parametrize("provider", TAKE_ONE_SYSTEM_TEXT)
+def test_every_system_message_counts_whatever_it_looks_like(provider):
+    """Two equal notes are two calls that ran. Parts may be a tuple, and bare strings."""
+    assert _convert(provider, [_system(NOTE), _system(NOTE)])[0] == f"{NOTE}\n\n{NOTE}"
+    in_parts = _system(({"text": "one"}, "two"))
+    assert _convert(provider, [in_parts, _system("three")])[0] == "one\n\ntwo\n\nthree"
+    assert _convert(provider, [_system(PERSONA), {"role": "system"}])[0] == PERSONA
+
+
+@pytest.mark.parametrize("nothing", ["", "  \n", None, []])
+def test_a_blank_note_leaves_the_cache_markers_where_they_are(nothing):
+    assert _convert("anthropic", [_system(IN_PARTS), *CONVERSATION, _system(nothing)])[0] == IN_PARTS

@@ -76,7 +76,9 @@ anywhere in it: for example, who the assistant is at the top and, after the user
 note about a call that already ran. The model receives them all. OpenAI, Groq and the
 OpenAI-compatible endpoints take the list as it is. Anthropic, Bedrock and Gemini take the
 system text outside the conversation: it is every system message, in order, with a blank line
-between two. One alone is sent as it was written, and a blank one adds nothing.
+between two. One alone is sent as it was written, and a blank one adds nothing. On these three the
+model therefore reads a note before the conversation, wherever the note stands in your list, so a
+note must say by itself what it is about: which call ran, and with what.
 
 A system message in parts gives the text of its parts. Anthropic is the exception: a list of
 text blocks that is the only system message goes as it is, with the cache markers you put in

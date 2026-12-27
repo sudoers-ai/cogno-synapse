@@ -30,7 +30,8 @@
   and had a note after the user's message, the model received the note alone. It now receives every
   system message, in order, with a blank line between two. One system message makes the request it made.
 - **`BedrockBackend` and `GeminiBackend` take a system message in parts** (a list of text parts) and send
-  the text of the parts. They sent the list itself, which the SDK of each provider refuses.
+  the text of the parts. They sent the list itself, which the SDK of Bedrock refuses, and the one of Gemini
+  when a part names its `type`.
 - **`cogno_synapse.selection`**: which model a call runs on, and whose key it leaves with. Every name,
   list and number of a deployment is a parameter.
   - `choose_key` answers who pays before there is a backend: the key the tenant stored, or a refusal.

@@ -29,6 +29,8 @@ def system_text_of(messages: "Iterable[Mapping[str, Any]]", *, takes_parts: bool
     ``takes_parts`` is for a provider whose system text may also be a list of parts: one message alone is
     then handed on as that list, with the cache marker its caller may have put in it."""
     contents = [message.get("content") for message in messages if message.get("role") == "system"]
+    if len(contents) > 1:                         # a blank one does not make the other share its place
+        contents = [content for content in contents if _texts(content)]
     if len(contents) == 1 and (takes_parts or isinstance(contents[0], str)):
         return contents[0] or ""
     return _BLANK_LINE.join(text for content in contents for text in _texts(content))
