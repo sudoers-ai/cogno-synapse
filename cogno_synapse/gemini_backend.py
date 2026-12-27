@@ -19,6 +19,7 @@ from cogno_synapse._client_cache import LoopBoundClient
 from cogno_synapse.errors import InvalidAPIKeyError
 from cogno_synapse.tool_parsing import parse_tool_calls_from_text
 from cogno_synapse._obs import error_label, log_done, log_request, warn_if_retryable
+from cogno_synapse._system_text import system_text_of
 
 logger = logging.getLogger("cogno_synapse.gemini")
 
@@ -182,7 +183,7 @@ class GeminiBackend:
 
     @staticmethod
     def _convert_messages(messages, types):
-        system_text = ""
+        system_text = system_text_of(messages)
         contents = []
         # Gemini correlates a FunctionResponse to its call BY NAME, so a tool result must carry
         # the originating function's name (not a constant "tool_result", which breaks multi-turn
@@ -195,7 +196,7 @@ class GeminiBackend:
         for msg in messages:
             role = msg.get("role", "user")
             if role == "system":
-                system_text = msg.get("content", "")
+                continue                      # in ``system_text``
             elif role == "tool":
                 fn_name = id_to_name.get(msg.get("tool_call_id", ""), "") or "tool_result"
                 contents.append(types.Content(role="user", parts=[types.Part(

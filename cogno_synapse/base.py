@@ -41,7 +41,10 @@ class ToolCallingBackend(LLMBackend, Protocol):
         """Send a multi-turn conversation with native function calling.
 
         ``messages``/``tools`` are in OpenAI format; backends with a different
-        wire format (Anthropic, Gemini) convert internally. Returns
+        wire format (Anthropic, Gemini) convert internally. ``messages`` may carry
+        several system messages, anywhere in it, and every one reaches the model:
+        where the provider takes the system text outside the conversation, they go
+        there as one text, in order, with a blank line between two. Returns
         ``(message_dict, tokens_in, tokens_out)`` where ``message_dict`` is
         ``{"content": str, "tool_calls": [{"id","type","function":{"name","arguments"}}]}``
         (``tool_calls`` absent/empty when the model answers with text).

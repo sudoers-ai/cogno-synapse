@@ -25,6 +25,12 @@
 - **`probe_api_key` refuses a key its provider's header cannot carry** (a control character, a space
   at either end of the header's value): `False`, before there is a request. It used to read as valid
   because the request failed, and `httpcore` wrote the refused header at DEBUG.
+- **Fixed: a second system message took the place of the first** in `chat_with_tools` of
+  `AnthropicBackend`, `BedrockBackend` and `GeminiBackend`. When a list opened with who the assistant is
+  and had a note after the user's message, the model received the note alone. It now receives every
+  system message, in order, with a blank line between two. One system message makes the request it made.
+- **`BedrockBackend` and `GeminiBackend` take a system message in parts** (a list of text parts) and send
+  the text of the parts. They sent the list itself, which the SDK of each provider refuses.
 - **`cogno_synapse.selection`**: which model a call runs on, and whose key it leaves with. Every name,
   list and number of a deployment is a parameter.
   - `choose_key` answers who pays before there is a backend: the key the tenant stored, or a refusal.
